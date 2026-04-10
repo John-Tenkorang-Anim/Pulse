@@ -1,11 +1,4 @@
 
-
----
-
-Now the full documentation:
-
----
-
 ## Pulse
 
 **A concurrent TCP health-check daemon with predictive scoring, live terminal dashboard, and alert streaming**

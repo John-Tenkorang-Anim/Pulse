@@ -1,33 +1,6 @@
 
----
-
-### What database and deep learning add that makes sense
-
-**Database — SQLite via JDBC**
-Pulse currently holds all state in memory. When you restart it, all history is gone. A database gives you:
-- Persistent probe history across restarts
-- Ability to query patterns: "show me all probes for api.example.com in the last hour"
-- Historical uptime calculations over days, not just the current session
-
-SQLite is the right choice here — no server, no setup, one `.db` file, accessed via JDBC. This teaches you: schema design, CRUD operations, connection management, and crucially — how to access a database safely from multiple threads (connection pooling).
-
-**Deep learning — anomaly detection with a simple autoencoder**
-The Pulse Score is good but it is rule-based — you hardcoded the weights. The deep learning addition: train a tiny autoencoder on an endpoint's "normal" latency pattern, then use reconstruction error to detect anomalies that rules miss.
-
-An autoencoder learns what normal looks like. When it sees something abnormal — a latency spike at 2am that wouldn't trigger your threshold, or a subtle oscillation pattern — its reconstruction error spikes. That spike is your anomaly signal.
-
-No PyTorch, no external library. You implement a minimal two-layer autoencoder in pure Java: input layer → hidden layer → output layer, trained with backpropagation on the stored probe history. This teaches you: matrix operations, activation functions, forward pass, backprop, gradient descent — all from scratch. That is genuinely impressive on a resume.
-
-The signal it produces becomes a new field: `anomalyScore` (0.0–1.0) per endpoint, shown in the dashboard and included in alert events.
-
----
-
-Now the final complete spec:
-
----
-
 ```markdown
-# Pulse — Final System Specification
+# Pulse — System Specification
 
 ## 1. Purpose
 
@@ -53,6 +26,8 @@ Output:
   - pulse.db (SQLite database, written continuously)
 
 ## 3. Configuration
+
+config.txt format:
 
   node_id=node-a
   probe_interval_seconds=5
@@ -82,7 +57,7 @@ Rules:
 
 ### table: probe_results
 Stores every probe attempt. Written by DatabaseWriter.
-Read by AnomalyEngine (training), Dashboard (historical stats).
+Read by AnomalyEngine (training) and Dashboard (historical stats).
 
   id           INTEGER PRIMARY KEY AUTOINCREMENT
   node_id      TEXT    NOT NULL
@@ -93,21 +68,20 @@ Read by AnomalyEngine (training), Dashboard (historical stats).
   probed_at    TEXT    NOT NULL   -- ISO-8601 timestamp
 
   INDEX: (node_id, host, port, probed_at)
-  — used by AnomalyEngine when loading training data
 
 ### table: alert_events
 Stores every alert event emitted. Written by DatabaseWriter.
 Read by Dashboard (historical alert log).
 
-  id           INTEGER PRIMARY KEY AUTOINCREMENT
-  node_id      TEXT    NOT NULL
-  host         TEXT    NOT NULL
-  alert_type   TEXT    NOT NULL
-  message      TEXT    NOT NULL
-  score        INTEGER NOT NULL
-  anomaly_score REAL   NOT NULL   -- 0.0 to 1.0
-  trend        TEXT    NOT NULL
-  emitted_at   TEXT    NOT NULL
+  id            INTEGER PRIMARY KEY AUTOINCREMENT
+  node_id       TEXT    NOT NULL
+  host          TEXT    NOT NULL
+  alert_type    TEXT    NOT NULL
+  message       TEXT    NOT NULL
+  score         INTEGER NOT NULL
+  anomaly_score REAL    NOT NULL
+  trend         TEXT    NOT NULL
+  emitted_at    TEXT    NOT NULL
 
   INDEX: (host, emitted_at)
 
@@ -125,7 +99,6 @@ Read by AnomalyEngine at startup and after retraining.
   sample_count INTEGER NOT NULL
 
   UNIQUE (node_id, host, port)
-  — upsert on retrain
 
 ### table: node_sessions
 Stores when this node started and last checkpointed.
@@ -136,7 +109,7 @@ Written by Main at startup and on a 60-second schedule.
   started_at   TEXT    NOT NULL
   last_seen_at TEXT    NOT NULL
 
-## 5. Data model (Java)
+## 5. Data model
 
 ### ProbeResult
 Immutable. Produced by Prober. Consumed by AlertEngine
@@ -220,8 +193,7 @@ Invariants:
   upVotes + downVotes == totalNodes
 
 ### AnomalyModel
-Mutable. One per endpoint. Owned and managed by AnomalyEngine.
-Represents a trained two-layer autoencoder.
+Mutable. One per endpoint. Owned by AnomalyEngine.
 
   host          String
   port          int
@@ -229,11 +201,11 @@ Represents a trained two-layer autoencoder.
   outputWeights double[][]   -- [inputSize][hiddenSize]
   inputBias     double[]     -- [hiddenSize]
   outputBias    double[]     -- [inputSize]
-  trained       boolean      -- false until TRAINING_MIN_SAMPLES reached
+  trained       boolean
   sampleCount   int
 
-  inputSize  = AUTOENCODER_INPUT_SIZE (10) -- window of 10 latency values
-  hiddenSize = AUTOENCODER_HIDDEN_SIZE (4) -- compressed representation
+  inputSize  = AUTOENCODER_INPUT_SIZE  (10)
+  hiddenSize = AUTOENCODER_HIDDEN_SIZE (4)
 
 ### PeerMessage
 Immutable. Sent and received over peer TCP connections.
@@ -245,9 +217,9 @@ Immutable. Sent and received over peer TCP connections.
 
 ## 6. Component specifications
 
-### Prober
-Responsibility: attempt one TCP connection, measure latency,
-return ProbeResult. Never throws.
+### pulse.service.Prober
+Responsibility: attempt one TCP connection to one endpoint,
+measure latency, return a ProbeResult. Never throws.
 
   probe(host, port) → ProbeResult
     - record startTime = System.currentTimeMillis()
@@ -256,55 +228,24 @@ return ProbeResult. Never throws.
     - any exception: latencyMs = -1, reachable = false
     - always close socket in finally block
 
-### DatabaseWriter
-Responsibility: persist ProbeResults and AlertEvents to SQLite
-without blocking the probe pipeline.
+### pulse.service.ScoreEngine
+Responsibility: compute Pulse Score from EndpointState history.
+Pure arithmetic. No I/O. No threads.
 
-Runs on a single dedicated thread.
-Reads from: dbQueue (BlockingQueue<Object>)
-            accepts both ProbeResult and AlertEvent
+  computeScore(EndpointState state, int latencyThreshold) → int
+    - returns 0 if history empty
+    - reliability    = (successful in window / window size) * 100
+    - latency_health = max(0, 100 - ((avg_latency / threshold) * 100))
+                       avg_latency = mean latencyMs of reachable entries
+                       returns 100 if no reachable entries in window
+    - transitions    = status changes in history
+    - stability      = max(0, 100 - (transitions * 20))
+    - score = round((reliability*0.5) + (latency_health*0.3) + (stability*0.2))
+    - always returns value in [0, 100]
 
-  start()
-    - opens JDBC connection: "jdbc:sqlite:" + db_path
-    - creates tables if not exist (schema above)
-    - creates indexes
-    - loops: take() from dbQueue, dispatch by type:
-        ProbeResult  → INSERT INTO probe_results
-        AlertEvent   → INSERT INTO alert_events
-
-  insertProbeResult(ProbeResult r)
-    - PreparedStatement INSERT into probe_results
-    - all fields bound by position, never concatenated (SQL injection)
-
-  insertAlertEvent(AlertEvent e)
-    - PreparedStatement INSERT into alert_events
-
-  loadLatencyHistory(nodeId, host, port, limit) → List<Long>
-    - SELECT latency_ms FROM probe_results
-      WHERE node_id=? AND host=? AND port=? AND reachable=1
-      ORDER BY probed_at DESC LIMIT ?
-    - returns latencyMs values, newest first
-    - called by AnomalyEngine when loading training data
-
-  loadWeights(nodeId, host, port) → Optional<AnomalyModel>
-    - SELECT weights_json FROM autoencoder_weights
-      WHERE node_id=? AND host=? AND port=?
-    - deserializes JSON back to AnomalyModel
-    - returns empty if no trained model exists
-
-  saveWeights(AnomalyModel model)
-    - INSERT OR REPLACE INTO autoencoder_weights
-    - serializes weight matrices to JSON
-
-  Note: DatabaseWriter is the only component that holds a JDBC
-  connection. All database access goes through it via the dbQueue
-  or direct method calls from AnomalyEngine (which runs on its
-  own thread — no concurrent JDBC access).
-
-### AnomalyEngine
+### pulse.service.AnomalyEngine
 Responsibility: train a per-endpoint autoencoder on stored latency
-history, run inference on each new probe result, produce an
-anomaly score.
+history, run inference on each new probe, produce an anomaly score.
 
 Runs on a single dedicated thread.
 Reads from:  anomalyQueue (BlockingQueue<ProbeResult>)
@@ -321,43 +262,40 @@ Autoencoder architecture:
 
   start()
     - for each configured endpoint:
-        load saved weights from database via DatabaseWriter
+        load saved weights from database
         if weights exist: restore AnomalyModel, trained=true
-        else: initialize AnomalyModel with small random weights
+        else: initialize with small random weights
 
   processingLoop()
     - take() from anomalyQueue
     - look up AnomalyModel for host:port
-    - if model.sampleCount < TRAINING_MIN_SAMPLES:
+    - if sampleCount < TRAINING_MIN_SAMPLES:
         record sample, increment sampleCount
-        do not run inference yet, set anomalyScore = 0.0
+        set anomalyScore = 0.0
         if sampleCount just reached TRAINING_MIN_SAMPLES:
-          call trainModel(model)
+          call trainModel()
     - else:
-        run inference: reconstructionError = forward(input) - input (MSE)
+        reconstructionError = MSE(forward(input), input)
         anomalyScore = sigmoid(reconstructionError * ANOMALY_SCALE)
-        put anomalyScore into anomalyScores map
-        if anomalyScore > anomaly_threshold:
-          this signal is picked up by AlertEngine on next cycle
+        put into anomalyScores map
         if sampleCount % RETRAIN_INTERVAL == 0:
-          call trainModel(model) to retrain on full history
+          call trainModel()
 
   trainModel(AnomalyModel model)
     - load last 200 latency values from database
-    - normalize: value / latency_threshold_ms (clamp to [0, 2])
+    - normalize: value / latency_threshold_ms, clamp to [0, 2]
     - build sliding windows of size 10
-    - run SGD for TRAINING_EPOCHS (50) passes over windows:
-        for each window:
-          forward pass: hidden = relu(inputWeights * input + inputBias)
-                        output = outputWeights * hidden + outputBias
-          loss = MSE(output, input)
-          backward pass: compute gradients via chain rule
-          update weights: w = w - LEARNING_RATE * gradient
-    - save updated weights to database via DatabaseWriter
+    - SGD for TRAINING_EPOCHS passes:
+        forward:  hidden = relu(inputWeights * input + inputBias)
+                  output = outputWeights * hidden + outputBias
+        loss:     MSE(output, input)
+        backward: gradients via chain rule
+        update:   w = w - LEARNING_RATE * gradient
+    - save weights to database
     - set model.trained = true
 
   normalize(latencyMs, threshold) → double
-    - if latencyMs == -1: return 2.0  (unreachable = max anomaly input)
+    - if latencyMs == -1: return 2.0
     - return min(2.0, latencyMs / (double) threshold)
 
   sigmoid(x) → double
@@ -366,19 +304,10 @@ Autoencoder architecture:
   relu(x) → double
     - return Math.max(0.0, x)
 
-  MSE(output[], input[]) → double
-    - return mean of (output[i] - input[i])^2 across all i
+  MSE(double[] output, double[] input) → double
+    - mean of (output[i] - input[i])^2 across all i
 
-Constants:
-  AUTOENCODER_INPUT_SIZE  = 10
-  AUTOENCODER_HIDDEN_SIZE = 4
-  TRAINING_MIN_SAMPLES    = 50
-  TRAINING_EPOCHS         = 50
-  LEARNING_RATE           = 0.01
-  RETRAIN_INTERVAL        = 100   -- retrain every 100 new samples
-  ANOMALY_SCALE           = 5.0   -- scales reconstruction error before sigmoid
-
-### AlertEngine
+### pulse.service.AlertEngine
 Responsibility: consume ProbeResults, update EndpointState,
 read anomaly scores, apply all alert rules, emit AlertEvents.
 
@@ -390,10 +319,12 @@ Writes to:   state (ConcurrentHashMap<String, EndpointState>)
              anomalyQueue (BlockingQueue<ProbeResult>)
              dbQueue (BlockingQueue<Object>)
 
+State map key: nodeId + ":" + host + ":" + port
+
 Processing loop:
   1.  take() from rawQueue
-  2.  put copy into anomalyQueue (for AnomalyEngine)
-  3.  put copy into dbQueue (for DatabaseWriter)
+  2.  put copy into anomalyQueue
+  3.  put copy into dbQueue
   4.  look up or create EndpointState for nodeId:host:port
   5.  add ProbeResult to history, trim if > 10
   6.  increment totalProbes
@@ -417,93 +348,45 @@ Processing loop:
   10. if pulseScore < prevPulseScore - SCORE_DROP_THRESHOLD:
         emit SCORE_DROP
   11. update prevPulseScore
-  12. read anomalyScore from anomalyScores map (default 0.0 if absent)
+  12. read anomalyScore from anomalyScores (default 0.0 if absent)
   13. update state.anomalyScore
-  14. if anomalyScore > anomaly_threshold AND model is trained:
-        emit ANOMALY alert
+  14. if anomalyScore > anomaly_threshold AND model.trained:
+        emit ANOMALY
   15. trigger QuorumEngine.evaluate(host, port)
 
-AlertEvents carry the current anomalyScore at time of emission.
-Status-change alerts only emit on transitions, not every probe.
-ANOMALY alerts emit whenever the threshold is exceeded and the
-model is trained.
+Status-change alerts emit on transitions only, not every probe.
+ANOMALY emits whenever threshold exceeded and model is trained.
+All AlertEvents carry current anomalyScore at time of emission.
 
-### ScoreEngine
-Responsibility: compute Pulse Score from EndpointState history.
-Pure arithmetic. No I/O. No threads.
-
-  computeScore(EndpointState state, int latencyThreshold) → int
-    - returns 0 if history empty
-    - reliability    = (successful in window / window size) * 100
-    - latency_health = max(0, 100 - ((avg_latency / threshold) * 100))
-                       avg_latency = mean latencyMs of reachable entries
-                       returns 100 if no reachable entries in window
-    - transitions    = status changes in history
-    - stability      = max(0, 100 - (transitions * 20))
-    - score = round((reliability*0.5) + (latency_health*0.3) + (stability*0.2))
-    - always returns value in [0, 100]
-
-### QuorumEngine
-Responsibility: compute cross-node consensus for each endpoint
-after every probe. Emit SPLIT_BRAIN if nodes disagree.
-Called directly by AlertEngine (same thread, no queue).
+### pulse.service.QuorumEngine
+Responsibility: compute cross-node consensus per endpoint.
+Called directly by AlertEngine on the AlertEngine thread.
 
   evaluate(host, port) → QuorumResult
-    - collect all EndpointState entries matching host:port across all nodeIds
+    - collect all EndpointState entries matching host:port
+      across all nodeIds in the state map
     - upVotes   = count where status is UP or DEGRADED
     - downVotes = count where status is DOWN or CRITICAL
     - if upVotes > 0 AND downVotes > 0:
         verdict = SPLIT_BRAIN
         emit SPLIT_BRAIN if not already in that state for this endpoint
     - else if downVotes > totalNodes / 2: verdict = CRITICAL
-    - else if downVotes > 0: verdict = DEGRADED
-    - else: verdict = HEALTHY
+    - else if downVotes > 0:             verdict = DEGRADED
+    - else:                              verdict = HEALTHY
     - return QuorumResult
 
-### Dashboard
-Responsibility: render full global mesh state every 1 second.
-Reads from state, nodeStates, anomalyScores, recentAlerts.
-Never writes to any shared structure.
+### pulse.service.PeerManager
+Responsibility: maintain outbound TCP mesh connections, send
+local events to peers, receive remote ProbeResults.
 
-Render sequence:
-  1. \033[H  (cursor home, no full clear after startup)
-  2. header: "PULSE MESH  —  N nodes  —  node-id  —  HH:MM:SS"
-  3. endpoint table:
-       columns: ENDPOINT | per-node status+latency | QUORUM | SCORE | ANOMALY | TREND
-       N/A for nodes that don't probe that endpoint
-  4. node health section:
-       per NodeState: id, status, last seen Ns ago, RTT
-  5. recent alerts (last 5 from recentAlerts LinkedList)
+Threads:
+  - one sender thread per peer
+  - one receiver thread per peer
+  - one heartbeat thread (global)
+  - one watchdog thread (global)
 
-Color codes:
-  UP / HEALTHY      \033[1;32m   bold green
-  DEGRADED / Watch  \033[1;33m   bold yellow
-  DOWN / CRITICAL   \033[1;31m   bold red
-  ANOMALY           \033[1;35m   bold magenta
-  LOST / SPLIT      \033[1;35m   bold magenta
-  reset             \033[0m
-
-Anomaly column: shows anomalyScore as 0.00–1.00.
-If model not yet trained: shows "training"
-If score > threshold: shown in magenta
-
-Latency bar: 10 chars, each char = threshold/10 ms.
-Uptime: (successfulProbes / totalProbes) * 100, 1 decimal.
-
-### PeerManager
-Responsibility: maintain outbound TCP mesh connections,
-send local events to peers, receive remote ProbeResults.
-
-Threads per peer:
-  - one sender thread (writes outbound messages)
-  - one receiver thread (reads inbound messages)
-Global threads:
-  - one heartbeat thread (HEARTBEAT every 2s to all peers)
-  - one watchdog thread (checks lastHeartbeat every 5s)
-
-Writes to:  rawQueue (remote ProbeResults)
-            nodeStates (ConcurrentHashMap)
-Reads from: alertQueue snapshot (forwarded to peers)
+Writes to:  rawQueue, nodeStates
+Reads from: alertQueue snapshot
 
   connectToPeer(address)
     - TCP connect, send HELLO, start receiver thread
@@ -514,82 +397,227 @@ Reads from: alertQueue snapshot (forwarded to peers)
     - on checkError(): mark DEGRADED, reconnect
 
   receiveFromPeer(nodeId)
-    - readLine() loop
-    - null → mark LOST, reconnect
+    - readLine() loop, null = EOF = mark LOST, reconnect
     - PROBE_RESULT → deserialize, put into rawQueue
     - HEARTBEAT    → update lastHeartbeat, compute RTT
     - ALERT_EVENT  → log only (no re-emit, prevents loops)
 
   heartbeatLoop
-    - every HEARTBEAT_INTERVAL_MS: send HEARTBEAT to all CONNECTED peers
+    - every HEARTBEAT_INTERVAL_MS: HEARTBEAT to all CONNECTED peers
 
   watchdogLoop
     - every 5s: check all NodeStates
-    - > NODE_DEGRADED_TIMEOUT_MS since heartbeat → DEGRADED, NODE_WARN
-    - > NODE_LOST_TIMEOUT_MS since heartbeat → LOST, NODE_LOST
+    - > NODE_DEGRADED_TIMEOUT_MS → DEGRADED, emit NODE_WARN
+    - > NODE_LOST_TIMEOUT_MS     → LOST, emit NODE_LOST
 
-### PeerServer
-Responsibility: accept inbound peer TCP connections.
+### pulse.network.DatabaseWriter
+Responsibility: persist ProbeResults and AlertEvents to SQLite.
+Sole owner of the JDBC connection.
 
-  - ServerSocket on peer_port
-  - setReuseAddress(true)
-  - accept() → read HELLO → register → start PeerManager receiver thread
+Runs on a single dedicated thread.
+Reads from: dbQueue (BlockingQueue<Object>)
 
-### Broadcaster
-Responsibility: consume AlertEvents, write JSON to human subscribers.
+  initSchema()
+    - CREATE TABLE IF NOT EXISTS for all four tables
+    - CREATE INDEX IF NOT EXISTS for indexed columns
 
-  - take() from alertQueue
-  - serialize to JSON (include anomalyScore field)
-  - println() to each subscriber PrintWriter
-  - checkError() → collect dead → removeAll
+  processing loop
+    - take() from dbQueue
+    - instanceof ProbeResult → insertProbeResult()
+    - instanceof AlertEvent  → insertAlertEvent()
 
-### SubscriberServer
-Responsibility: accept human TCP subscriber connections.
+  insertProbeResult(ProbeResult r)
+    - PreparedStatement INSERT into probe_results
+    - all fields bound by position, never string-concatenated
+
+  insertAlertEvent(AlertEvent e)
+    - PreparedStatement INSERT into alert_events
+
+  loadLatencyHistory(nodeId, host, port, limit) → List<Long>
+    - SELECT latency_ms WHERE reachable=1 ORDER BY probed_at DESC LIMIT ?
+    - returns latencyMs values newest first
+
+  loadWeights(nodeId, host, port) → Optional<AnomalyModel>
+    - SELECT weights_json WHERE node_id=? AND host=? AND port=?
+    - deserialize JSON to AnomalyModel
+    - return empty if no trained model exists
+
+  saveWeights(AnomalyModel model)
+    - INSERT OR REPLACE INTO autoencoder_weights
+    - serialize weight matrices to JSON
+
+### pulse.network.Broadcaster
+Responsibility: consume AlertEvents, write JSON to all
+human subscribers.
+
+Runs on a single dedicated thread.
+Reads from:    alertQueue (BlockingQueue<AlertEvent>)
+Reads/writes:  subscribers (CopyOnWriteArrayList<PrintWriter>)
+
+  processing loop
+    - take() from alertQueue
+    - serialize to JSON via JsonFormatter
+    - println() to each subscriber
+    - checkError() → collect dead → removeAll(dead)
+
+### pulse.network.SubscriberServer
+Responsibility: accept inbound TCP connections from human subscribers.
+
+Runs on a single dedicated thread.
 
   - ServerSocket on subscriber_port
   - setReuseAddress(true)
-  - accept() → PrintWriter → subscribers.add()
+  - loop: accept() → new PrintWriter(autoFlush=true) → subscribers.add()
+
+### pulse.network.PeerServer
+Responsibility: accept inbound TCP connections from peer nodes.
+
+Runs on a single dedicated thread.
+
+  - ServerSocket on peer_port
+  - setReuseAddress(true)
+  - loop: accept() → readLine() HELLO → extract nodeId →
+          register connection → start PeerManager receiver thread
+
+### pulse.dashboard.Dashboard
+Responsibility: render full global mesh state to terminal
+every 1 second. Never writes to any shared structure.
+
+Runs on a ScheduledExecutorService, period = 1 second.
+Reads from: state, nodeStates, anomalyScores, recentAlerts
+
+Render sequence:
+  1. AnsiCodes.HOME
+  2. header: "PULSE MESH  —  N nodes  —  node-id  —  HH:MM:SS"
+  3. blank line
+  4. endpoint table:
+       one row per unique (host, port) across all nodes
+       columns: ENDPOINT | per-node view | QUORUM | SCORE | ANOMALY | TREND
+       N/A for nodes that do not probe that endpoint
+  5. blank line
+  6. node health section:
+       per NodeState: id, status, last seen Ns ago, RTT
+  7. blank line
+  8. recent alerts (last 5)
+
+Color codes:
+  UP / HEALTHY      AnsiCodes.GREEN
+  DEGRADED / Watch  AnsiCodes.YELLOW
+  DOWN / CRITICAL   AnsiCodes.RED
+  ANOMALY           AnsiCodes.MAGENTA
+  LOST / SPLIT      AnsiCodes.MAGENTA
+  reset             AnsiCodes.RESET
+
+Latency bar: 10 chars, each = threshold/10 ms.
+Uptime: (successfulProbes / totalProbes) * 100, 1 decimal place.
+Anomaly column: "training" if model not trained, else 0.00–1.00.
+               shown in magenta if score > anomaly_threshold.
+
+### pulse.config.PulseConfig
+Responsibility: parse config.txt into typed fields.
+Read once at startup. Immutable after construction.
+
+  fields:
+    nodeId                  String
+    probeIntervalSeconds    int
+    latencyThresholdMs      int
+    subscriberPort          int
+    peerPort                int
+    connectionTimeoutMs     int
+    dbPath                  String
+    anomalyThreshold        double
+    trainingMinSamples      int
+    peers                   List<String>
+    endpoints               List<EndpointAddress>
+
+  parse(path) → PulseConfig
+    - read file line by line
+    - skip blank lines and lines starting with #
+    - key=value → parse as config parameter
+    - host:port → parse as endpoint, add to endpoints list
+    - unknown key → log warning, continue
+    - missing required field → throw IllegalArgumentException
+    - no valid endpoints → throw IllegalArgumentException
+
+  EndpointAddress:
+    host  String
+    port  int
+
+### pulse.util.AnsiCodes
+Constants only. No instantiation.
+
+  RESET   = "\033[0m"
+  GREEN   = "\033[1;32m"
+  YELLOW  = "\033[1;33m"
+  RED     = "\033[1;31m"
+  MAGENTA = "\033[1;35m"
+  HOME    = "\033[H"
+  CLEAR   = "\033[2J"
+
+### pulse.util.JsonFormatter
+Static methods only. No instantiation.
+Formats model objects to JSON strings for output.
+
+  format(AlertEvent)  → String
+  format(ProbeResult) → String   -- for peer transmission
+  format(PeerMessage) → String
+
+### pulse.util.JsonParser
+Static methods only. No instantiation.
+Parses incoming JSON strings to model objects.
+
+  parsePeerMessage(String json)  → PeerMessage
+  parseProbeResult(String json)  → ProbeResult
+  parseAlertEvent(String json)   → AlertEvent
+
+### pulse.util.TimeUtils
+Static methods only. No instantiation.
+
+  formatTime(Instant)            → String   -- HH:MM:SS for dashboard
+  formatIso(Instant)             → String   -- ISO-8601 for JSON
+  secondsSince(Instant)          → long     -- for "last seen Ns ago"
 
 ### Main
+Responsibility: parse config, initialize database, construct and
+start all components in dependency order.
+
 Startup sequence:
-  1. parse config.txt — exit(1) if missing or no valid endpoints
-  2. initialize SQLite database via DatabaseWriter.initSchema()
-  3. load saved autoencoder weights for all endpoints from database
-  4. construct shared structures:
-       rawQueue      = new LinkedBlockingQueue<>()
-       alertQueue    = new LinkedBlockingQueue<>()
-       anomalyQueue  = new LinkedBlockingQueue<>()
-       dbQueue       = new LinkedBlockingQueue<>()
-       state         = new ConcurrentHashMap<>()
-       nodeStates    = new ConcurrentHashMap<>()
-       anomalyScores = new ConcurrentHashMap<>()
-       subscribers   = new CopyOnWriteArrayList<>()
-  5. start components in this order:
-       DatabaseWriter    (must be ready before anything writes)
-       PeerServer        (ready before peers connect)
-       SubscriberServer  (ready before subscribers connect)
-       AnomalyEngine     (loads weights, ready before probes start)
-       AlertEngine       (ready before probes start)
-       Broadcaster       (ready before AlertEngine emits)
-       PeerManager       (connect to peers)
-       Dashboard         (any time)
-       Probe Pool        (last — triggers all data flow)
-  6. insert node session record into database
-  7. \033[2J (clear screen once)
-  8. block main thread
+  1.  parse config.txt via PulseConfig — exit(1) on error
+  2.  construct shared structures:
+        rawQueue      = new LinkedBlockingQueue<>()
+        alertQueue    = new LinkedBlockingQueue<>()
+        anomalyQueue  = new LinkedBlockingQueue<>()
+        dbQueue       = new LinkedBlockingQueue<>()
+        state         = new ConcurrentHashMap<>()
+        nodeStates    = new ConcurrentHashMap<>()
+        anomalyScores = new ConcurrentHashMap<>()
+        subscribers   = new CopyOnWriteArrayList<>()
+  3.  start components in this order:
+        DatabaseWriter     (must be ready before anything writes)
+        PeerServer         (ready before peers connect)
+        SubscriberServer   (ready before subscribers connect)
+        AnomalyEngine      (loads saved weights, ready before probes)
+        AlertEngine        (ready before probes start)
+        Broadcaster        (ready before AlertEngine emits)
+        PeerManager        (connect to configured peers)
+        Dashboard          (any time)
+        Probe Pool         (last — triggers all data flow)
+  4.  insert node_sessions record via dbQueue
+  5.  print AnsiCodes.CLEAR once
+  6.  block main thread: Thread.currentThread().join()
 
 ## 7. Concurrency model
 
-Shared structure   Writers                      Readers                      Mechanism
-─────────────────────────────────────────────────────────────────────────────────────────
-rawQueue           Probe threads, PeerManager   AlertEngine                  LinkedBlockingQueue
-alertQueue         AlertEngine                  Broadcaster, Dashboard       LinkedBlockingQueue
-anomalyQueue       AlertEngine                  AnomalyEngine                LinkedBlockingQueue
-dbQueue            AlertEngine                  DatabaseWriter               LinkedBlockingQueue
-state              AlertEngine                  Dashboard, QuorumEngine      ConcurrentHashMap
-nodeStates         PeerManager                  Dashboard, QuorumEngine      ConcurrentHashMap
-anomalyScores      AnomalyEngine                AlertEngine, Dashboard       ConcurrentHashMap
-subscribers        SubscriberServer             Broadcaster                  CopyOnWriteArrayList
+Shared structure   Writers                       Readers                     Mechanism
+──────────────────────────────────────────────────────────────────────────────────────────
+rawQueue           Probe threads, PeerManager    AlertEngine                 LinkedBlockingQueue
+alertQueue         AlertEngine                   Broadcaster, Dashboard      LinkedBlockingQueue
+anomalyQueue       AlertEngine                   AnomalyEngine               LinkedBlockingQueue
+dbQueue            AlertEngine, Main             DatabaseWriter              LinkedBlockingQueue
+state              AlertEngine                   Dashboard, QuorumEngine     ConcurrentHashMap
+nodeStates         PeerManager watchdog          Dashboard, QuorumEngine     ConcurrentHashMap
+anomalyScores      AnomalyEngine                 AlertEngine, Dashboard      ConcurrentHashMap
+subscribers        SubscriberServer              Broadcaster                 CopyOnWriteArrayList
                    Broadcaster (removes)
 
 AlertEngine is sole writer to EndpointState fields.
@@ -637,57 +665,108 @@ ALERT_EVENT:
 
 ## 10. Error handling
 
-Condition                        Behavior
+Condition                          Behavior
 ────────────────────────────────────────────────────────────────────────
-config.txt not found             print error, exit(1)
-no valid endpoints               print error, exit(1)
-malformed config line            log warning, skip, continue
-subscriber port in use           print error, exit(1)
-peer port in use                 print error, exit(1)
-database file unwritable         print error, exit(1)
-probe refused or timeout         ProbeResult(reachable=false)
-peer connection refused          retry every PEER_RECONNECT_INTERVAL_MS
-peer disconnects                 mark LOST, reconnect, continue
-subscriber disconnects           checkError() detects, removed next cycle
-exception in probe thread        caught, logged, ProbeResult(reachable=false)
-duplicate nodeId in mesh         log warning, reject HELLO, close
-AnomalyEngine not yet trained    anomalyScore=0.0, no ANOMALY alerts
-JDBC exception in writer         log error, skip row, continue
+config.txt not found               print error, exit(1)
+no valid endpoints                 print error, exit(1)
+malformed config line              log warning, skip, continue
+subscriber port in use             print error, exit(1)
+peer port in use                   print error, exit(1)
+database file unwritable           print error, exit(1)
+probe refused or timeout           ProbeResult(reachable=false)
+peer connection refused            retry every PEER_RECONNECT_INTERVAL_MS
+peer disconnects mid-session       mark LOST, reconnect, continue
+subscriber disconnects             checkError() detects, removed next cycle
+exception in probe thread          caught, logged, ProbeResult(reachable=false)
+duplicate nodeId in mesh           log warning, reject HELLO, close connection
+AnomalyEngine not yet trained      anomalyScore=0.0, no ANOMALY alerts emitted
+JDBC exception in writer           log error, skip row, continue
 
-## 11. Build order
+## 11. Package structure
 
-  1.  ProbeResult           record, no logic
-  2.  AlertEvent            record, no logic
-  3.  EndpointState         fields + constructor
-  4.  NodeState             fields + constructor
-  5.  QuorumResult          record, no logic
-  6.  AnomalyModel          fields + constructor + weight init
-  7.  PeerMessage           record + JSON serialization helpers
-  8.  Prober                single method, test in isolation
-  9.  ScoreEngine           pure arithmetic, test in isolation
-  10. DatabaseWriter        schema init + CRUD, test against real SQLite file
-  11. AnomalyEngine         train + infer, test with synthetic latency data
-  12. AlertEngine           test with fake ProbeResults, verify all alert types
-  13. QuorumEngine          test with multi-node fake state
-  14. Dashboard             test with fake state, verify ANSI output
-  15. Broadcaster           test with real ServerSocket subscriber
-  16. SubscriberServer      test accepts connection, adds to list
-  17. PeerManager           test with two local Pulse instances
-  18. PeerServer            test alongside PeerManager
-  19. Main                  integration — wire everything, run full system
+  pulse/
+  ├── model/
+  │   ├── ProbeResult.java
+  │   ├── AlertEvent.java
+  │   ├── AlertType.java       (enum)
+  │   ├── EndpointState.java
+  │   ├── NodeState.java
+  │   ├── NodeStatus.java      (enum)
+  │   ├── QuorumResult.java
+  │   ├── Verdict.java         (enum)
+  │   ├── AnomalyModel.java
+  │   ├── PeerMessage.java
+  │   ├── MessageType.java     (enum)
+  │   ├── Status.java          (enum)
+  │   └── Trend.java           (enum)
+  │
+  ├── service/
+  │   ├── Prober.java
+  │   ├── AlertEngine.java
+  │   ├── ScoreEngine.java
+  │   ├── AnomalyEngine.java
+  │   ├── QuorumEngine.java
+  │   └── PeerManager.java
+  │
+  ├── network/
+  │   ├── SubscriberServer.java
+  │   ├── PeerServer.java
+  │   ├── Broadcaster.java
+  │   └── DatabaseWriter.java
+  │
+  ├── util/
+  │   ├── AnsiCodes.java
+  │   ├── JsonFormatter.java
+  │   ├── JsonParser.java
+  │   └── TimeUtils.java
+  │
+  ├── config/
+  │   └── PulseConfig.java
+  │
+  ├── dashboard/
+  │   └── Dashboard.java
+  │
+  └── Main.java
 
-## 12. Dependencies (all via Maven or manual jar download)
+## 12. Build order
 
-  sqlite-jdbc    — JDBC driver for SQLite
-                   org.xerial:sqlite-jdbc:3.45.1.0
-  junit-5        — testing
-                   org.junit.jupiter:junit-jupiter:5.10.0
+  1.  model/Status, Trend, AlertType,
+      NodeStatus, Verdict, MessageType   enums, no logic
+  2.  model/ProbeResult                  record
+  3.  model/AlertEvent                   record
+  4.  model/QuorumResult                 record
+  5.  model/PeerMessage                  record
+  6.  model/EndpointState                mutable, fields + constructor
+  7.  model/NodeState                    mutable, fields + constructor
+  8.  model/AnomalyModel                 mutable, fields + weight init
+  9.  config/PulseConfig                 parses config.txt
+  10. util/AnsiCodes                     constants only
+  11. util/TimeUtils                     Instant formatting helpers
+  12. util/JsonFormatter                 formats models to JSON strings
+  13. util/JsonParser                    parses JSON strings to models
+  14. service/Prober                     test in isolation
+  15. service/ScoreEngine                test in isolation
+  16. network/DatabaseWriter             test against real .db file
+  17. service/AnomalyEngine              test with synthetic latency data
+  18. service/QuorumEngine               test with fake state
+  19. service/AlertEngine                test with fake ProbeResults
+  20. service/PeerManager                test with two local instances
+  21. network/Broadcaster                test with real socket subscriber
+  22. network/SubscriberServer           test accepts connection
+  23. network/PeerServer                 test alongside PeerManager
+  24. dashboard/Dashboard                test with fake state
+  25. Main                               integration
 
-  Everything else is Java standard library.
-  No ML framework. No JSON library — serialize by string formatting,
-  deserialize by String.split() or a minimal hand-written parser.
+## 13. Dependencies
 
-## 13. Constants and defaults
+  sqlite-jdbc   org.xerial:sqlite-jdbc:3.45.1.0
+  junit-5       org.junit.jupiter:junit-jupiter:5.10.0
+
+  All other dependencies are Java standard library.
+  No ML framework. No JSON library — hand-written formatter
+  and parser using String operations.
+
+## 14. Constants and defaults
 
   PROBE_INTERVAL_SECONDS      = 5
   LATENCY_THRESHOLD_MS        = 200
@@ -713,24 +792,12 @@ JDBC exception in writer         log error, skip row, continue
   ANOMALY_THRESHOLD           = 0.7
 ```
 
----
+Copy that directly into `SPEC.md` in your repo root, then commit it:
 
-## Implementation order and approach
+```bash
+git add SPEC.md
+git commit -m "docs: add full system specification"
+git push
+```
 
-Follow section 11 exactly. The discipline is:
-
-**Records first** (1–7) — no logic, just data shapes. These compile in minutes and give you types to work with everywhere else.
-
-**Isolated pure components next** (8–9) — `Prober` and `ScoreEngine` have zero dependencies on the rest of the system. Write them, test them completely, never touch them again.
-
-**Database layer before anything that needs persistence** (10) — `DatabaseWriter` must exist before `AnomalyEngine` can load weights and before `AlertEngine` can persist results. Test it standalone against a real `.db` file using SQLite Browser to inspect what was written.
-
-**Deep learning component standalone** (11) — `AnomalyEngine` is the hardest component. Build and test it completely in isolation with synthetic data before connecting it to anything. Feed it 60 fake latency values manually, verify it trains, verify reconstruction error is low for normal inputs and high for anomalous ones.
-
-**Alert logic** (12–13) — once data shapes, probing, scoring, database, and anomaly detection all work independently, `AlertEngine` and `QuorumEngine` just assemble them.
-
-**Output components** (14–16) — Dashboard, Broadcaster, SubscriberServer are all consumers of already-working state. Straightforward once the producers work.
-
-**Networking mesh last** (17–18) — `PeerManager` and `PeerServer` are the most complex networking components. Do them last so you're debugging peer-to-peer topology with a fully working single-node system underneath.
-
-**Integration** (19) — `Main` should be almost trivial by this point. Construction and startup ordering only.
+Then start on step 1 of the build order — the enums in `pulse/model/`.
