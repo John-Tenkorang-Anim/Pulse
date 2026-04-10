@@ -1,5 +1,8 @@
 package src.pulse.model;
 
-public class Status {
-    
+public enum Status {
+    UP,
+    DEGRADED,
+    DOWN,
+    CRITICAL
 }

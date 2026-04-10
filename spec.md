@@ -1,5 +1,5 @@
 
-```markdown
+
 # Pulse — System Specification
 
 ## 1. Purpose
@@ -791,13 +791,3 @@ JDBC exception in writer           log error, skip row, continue
   ANOMALY_SCALE               = 5.0
   ANOMALY_THRESHOLD           = 0.7
 ```
-
-Copy that directly into `SPEC.md` in your repo root, then commit it:
-
-```bash
-git add SPEC.md
-git commit -m "docs: add full system specification"
-git push
-```
-
-Then start on step 1 of the build order — the enums in `pulse/model/`.

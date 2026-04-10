@@ -1,5 +1,8 @@
 package src.pulse.model;
 
-public class MessageType {
-    
+public enum MessageType {
+    HELLO,
+    HEARTBEAT,
+    PROBE_RESULT,
+    ALERT_EVENT
 }

@@ -1,5 +1,7 @@
 package src.pulse.model;
 
-public class Trend {
-    
+public enum Trend {
+    STABLE,
+    DEGRADING,
+    IMPROVING
 }

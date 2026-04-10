@@ -1,5 +1,7 @@
 package src.pulse.model;
 
-public class NodeStatus {
-    
+public enum NodeStatus {
+    CONNECTED,
+    DEGRADED,
+    LOST
 }

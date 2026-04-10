@@ -1,5 +1,8 @@
 package src.pulse.model;
 
-public class Verdict {
-    
+public enum Verdict {
+    HEALTHY,
+    DEGRADED,
+    CRITICAL,
+    SPLIT_BRAIN
 }
