@@ -1,5 +1,12 @@
 package src.pulse.model;
 
-public class PeerMessage {
+import java.time.Instant;
+
+public record PeerMessage(
+    MessageType type,
+    String senderId,
+    String payload,
+    Instant timestamp
+) {
     
 }

@@ -4,5 +4,6 @@ public enum Status {
     UP,
     DEGRADED,
     DOWN,
-    CRITICAL
+    CRITICAL,
+    UNKNOWN
 }
