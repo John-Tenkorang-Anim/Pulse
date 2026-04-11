@@ -28,6 +28,7 @@ public class JsonParser {
     }
 
     public static PeerMessage parsePeerMessage(String json) {
+        
         String typeString = extractString(json, "type");
         String senderId = extractString(json, "senderId");
         String payload = extractObject(json, "payload");
@@ -41,6 +42,7 @@ public class JsonParser {
     }
 
     public static ProbeResult parseProbeResult(String json) {
+
         String nodeId = extractString(json, "nodeId");
         String host = extractString(json, "host");
         int port = Integer.parseInt(extractNumber(json, "port"));
