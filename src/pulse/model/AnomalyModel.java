@@ -22,59 +22,31 @@ public class AnomalyModel {
         this.sampleCount = 0;
     }
 
-    public void setInputWeights(double[][] inputWeights) {
-        this.inputWeights = inputWeights;
-    }
+    public void setInputWeights(double[][] inputWeights) {this.inputWeights = inputWeights;}
 
-    public void setOutputWeights(double[][] outputWeights) {
-        this.outputWeights = outputWeights;
-    }
+    public void setOutputWeights(double[][] outputWeights) {this.outputWeights = outputWeights;}
 
-    public void setInputBias(double[] inputBias) {
-        this.inputBias = inputBias;
-    }
+    public void setInputBias(double[] inputBias) {this.inputBias = inputBias;}
 
-    public void setOutputBias(double[] outputBias) {
-        this.outputBias = outputBias;
-    }
+    public void setOutputBias(double[] outputBias) {this.outputBias = outputBias;}
 
-    public void setTrained(boolean trained) {
-        this.trained = trained;
-    }
+    public void setTrained(boolean trained) {this.trained = trained;}
 
-    public void setSampleCount(int sampleCount) {
-        this.sampleCount = sampleCount;
-    }
-    public String getHost() {
-        return host;
-    }
+    public void setSampleCount(int sampleCount) {this.sampleCount = sampleCount;}
+    public String getHost() {return host;}
 
-    public int getPort() {
-        return port;
-    }
+    public int getPort() {return port;}
 
-    public double[][] getInputWeights() {
-        return inputWeights;
-    }
+    public double[][] getInputWeights() {return inputWeights;}
 
-    public double[][] getOutputWeights() {
-        return outputWeights;
-    }
+    public double[][] getOutputWeights() {return outputWeights;}
 
-    public double[] getInputBias() {
-        return inputBias;
-    }
+    public double[] getInputBias() {return inputBias;}
 
-    public double[] getOutputBias() {
-        return outputBias;
-    }
+    public double[] getOutputBias() {return outputBias;}
 
-    public boolean isTrained() {
-        return trained;
-    }
+    public boolean isTrained() {return trained;}
 
-    public int getSampleCount() {
-        return sampleCount;
-    }
+    public int getSampleCount() {return sampleCount;}
 
 }

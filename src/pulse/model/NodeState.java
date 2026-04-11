@@ -16,34 +16,18 @@ public class NodeState {
         this.rttMs = -1;
     } 
 
-    public void setStatus(NodeStatus status) {
-        this.status = status;
-    }
+    public void setStatus(NodeStatus status) {this.status = status;}
 
-    public void setLastHeartbeat(Instant lastHeartbeat) {
-        this.lastHeartbeat = lastHeartbeat;
-    }
+    public void setLastHeartbeat(Instant lastHeartbeat) {this.lastHeartbeat = lastHeartbeat;}
 
-    public void setRttMs(long rttMs) {
-        this.rttMs = rttMs;
-    }
-    public String getNodeId() {
-        return nodeId;
-    }
+    public void setRttMs(long rttMs) {this.rttMs = rttMs;}
+    public String getNodeId() {return nodeId;}
 
-    public String getAddress() {
-        return address;
-    }
+    public String getAddress() {return address;}
 
-    public NodeStatus getStatus() {
-        return status;
-    }
+    public NodeStatus getStatus() {return status;}
 
-    public Instant getLastHeartbeat() {
-        return lastHeartbeat;
-    }
+    public Instant getLastHeartbeat() {return lastHeartbeat;}
 
-    public long getRttMs() {
-        return rttMs;
-    }
+    public long getRttMs() {return rttMs;}
 }

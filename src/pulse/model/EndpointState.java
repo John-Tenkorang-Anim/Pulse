@@ -34,20 +34,12 @@ public class EndpointState {
         this.lastChange = Instant.now();
     }
 
-    public void setCurrentStatus(Status currentStatus) {
-        this.currentStatus = currentStatus;
-    }
+    public void setCurrentStatus(Status currentStatus) {this.currentStatus = currentStatus;}
 
-    public void setLatencyMs(long latencyMs) {
-        this.latencyMs = latencyMs;
-    }
-    public void setConsecutiveDownCount(int consecutiveDownCount) {
-        this.consecutiveDownCount = consecutiveDownCount;
-    }
+    public void setLatencyMs(long latencyMs) {this.latencyMs = latencyMs;}
+    public void setConsecutiveDownCount(int consecutiveDownCount) {this.consecutiveDownCount = consecutiveDownCount;}
 
-    public void setTotalProbes(int totalProbes) {
-        this.totalProbes = totalProbes;
-    }
+    public void setTotalProbes(int totalProbes) {this.totalProbes = totalProbes;}
 
     public void setSuccessfulProbes(int successfulProbes) {
         if (successfulProbes > totalProbes) {
@@ -70,9 +62,7 @@ public class EndpointState {
         this.pulseScore = pulseScore;
     }
 
-    public void setPrevPulseScore(int prevPulseScore) {
-        this.prevPulseScore = prevPulseScore;
-    }
+    public void setPrevPulseScore(int prevPulseScore) {this.prevPulseScore = prevPulseScore;}
 
     public void setAnomalyScore(double anomalyScore) {
         if (anomalyScore < 0.0 || anomalyScore > 1.0){
@@ -81,58 +71,30 @@ public class EndpointState {
         this.anomalyScore = anomalyScore;
     }
 
-    public void setLastChange(Instant lastChange) {
-        this.lastChange = lastChange;
-    }
-    public String getNodeId() {
-        return nodeId;
-    }
+    public void setLastChange(Instant lastChange) {this.lastChange = lastChange;}
+    public String getNodeId() {return nodeId;}
 
-    public String getHost() {
-        return host;
-    }
+    public String getHost() {return host;}
 
-    public int getPort() {
-        return port;
-    }
+    public int getPort() {return port;}
 
-    public Status getCurrentStatus() {
-        return currentStatus;
-    }
+    public Status getCurrentStatus() {return currentStatus;}
 
-    public long getLatencyMs() {
-        return latencyMs;
-    }
+    public long getLatencyMs() {return latencyMs;}
 
-    public int getConsecutiveDownCount() {
-        return consecutiveDownCount;
-    }
+    public int getConsecutiveDownCount() {return consecutiveDownCount;}
 
-    public int getTotalProbes() {
-        return totalProbes;
-    }
+    public int getTotalProbes() {return totalProbes;}
 
-    public int getSuccessfulProbes() {
-        return successfulProbes;
-    }
+    public int getSuccessfulProbes() {return successfulProbes;}
 
-    public LinkedList<ProbeResult> getHistory() {
-        return history;
-    }
+    public LinkedList<ProbeResult> getHistory() {return history;}
 
-    public int getPulseScore() {
-        return pulseScore;
-    }
+    public int getPulseScore() {return pulseScore;}
 
-    public int getPrevPulseScore() {
-        return prevPulseScore;
-    }
+    public int getPrevPulseScore() {return prevPulseScore;}
 
-    public double getAnomalyScore() {
-        return anomalyScore;
-    }
+    public double getAnomalyScore() {return anomalyScore;}
 
-    public Instant getLastChange() {
-        return lastChange;
-    }
+    public Instant getLastChange() {return lastChange;}
 }
