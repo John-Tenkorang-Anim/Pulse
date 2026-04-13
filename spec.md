@@ -237,7 +237,8 @@ Pure arithmetic. No I/O. No threads.
     - reliability    = (successful in window / window size) * 100
     - latency_health = max(0, 100 - ((avg_latency / threshold) * 100))
                        avg_latency = mean latencyMs of reachable entries
-                       returns 100 if no reachable entries in window
+                       returns 100 if no reachable entrie
+                       s in window
     - transitions    = status changes in history
     - stability      = max(0, 100 - (transitions * 20))
     - score = round((reliability*0.5) + (latency_health*0.3) + (stability*0.2))

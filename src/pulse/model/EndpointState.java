@@ -35,12 +35,9 @@ public class EndpointState {
     }
 
     public void setCurrentStatus(Status currentStatus) {this.currentStatus = currentStatus;}
-
     public void setLatencyMs(long latencyMs) {this.latencyMs = latencyMs;}
     public void setConsecutiveDownCount(int consecutiveDownCount) {this.consecutiveDownCount = consecutiveDownCount;}
-
     public void setTotalProbes(int totalProbes) {this.totalProbes = totalProbes;}
-
     public void setSuccessfulProbes(int successfulProbes) {
         if (successfulProbes > totalProbes) {
             throw new IllegalArgumentException("Successful probes cannot be greater than total probes");
