@@ -1,0 +1,14 @@
+# compiled output
+out/
+*.class
+
+# database (generated at runtime)
+pulse.db
+
+# macOS noise
+.DS_Store
+
+# IDE files
+.idea/
+*.iml
+.vscode/
