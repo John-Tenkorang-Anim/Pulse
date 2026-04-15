@@ -1,5 +1,12 @@
 package src.pulse.model;
 
+import src.pulse.util.PulseConstants;
+
+/**
+ * Mutable state object representing the deep learning autoencoder weights
+ * for a specific endpoint. It maps latency history to mathematical models
+ * to produce anomaly scores.
+ */
 public class AnomalyModel {
     private final String host;
     private final int port;
@@ -9,8 +16,16 @@ public class AnomalyModel {
     private double[] outputBias;
     private boolean trained;
     private int sampleCount;
-    public static final int AUTOENCODER_INPUT_SIZE = 10;
-    public static final int AUTOENCODER_HIDDEN_SIZE = 4;
+    
+    public static final int AUTOENCODER_INPUT_SIZE = PulseConstants.AUTOENCODER_INPUT_SIZE;
+    public static final int AUTOENCODER_HIDDEN_SIZE = PulseConstants.AUTOENCODER_HIDDEN_SIZE;
+
+    /**
+     * Constructs a blank AnomalyModel for a given endpoint.
+     * 
+     * @param host the target host
+     * @param port the target port
+     */
     public AnomalyModel(String host, int port) {
         this.host = host;
         this.port = port;

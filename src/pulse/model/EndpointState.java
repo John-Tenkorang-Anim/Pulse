@@ -1,7 +1,12 @@
 package src.pulse.model;
 import java.time.Instant;
 import java.util.LinkedList;
+import src.pulse.util.PulseConstants;
 
+/**
+ * Mutable state object tracking the volatile health metrics of a specific endpoint.
+ * Only the AlertEngine thread writes to this state directly.
+ */
 public class EndpointState {
 
     private final String nodeId;
@@ -18,6 +23,13 @@ public class EndpointState {
     private double anomalyScore;
     private Instant lastChange;
 
+    /**
+     * Constructs an initial UNKNOWN EndpointState.
+     * 
+     * @param nodeId the local node observing this state
+     * @param host the target host
+     * @param port the target TCP port
+     */
     public EndpointState(String nodeId, String host, int port) {
         this.nodeId = nodeId;
         this.host = host;
@@ -40,21 +52,21 @@ public class EndpointState {
     public void setTotalProbes(int totalProbes) {this.totalProbes = totalProbes;}
     public void setSuccessfulProbes(int successfulProbes) {
         if (successfulProbes > totalProbes) {
-            throw new IllegalArgumentException("Successful probes cannot be greater than total probes");
+            throw new IllegalArgumentException(String.format("Successful probes (%d) cannot be greater than total probes (%d)", successfulProbes, totalProbes));
         }
         this.successfulProbes = successfulProbes;
     }
 
     public void setHistory(LinkedList<ProbeResult> history) {
-        if (history.size() > 10){
-            throw new IllegalArgumentException("History size cannot be greater than 10");
+        if (history.size() > PulseConstants.HISTORY_WINDOW_SIZE){
+            throw new IllegalArgumentException(String.format("History size (%d) cannot be greater than maximum configured window (%d)", history.size(), PulseConstants.HISTORY_WINDOW_SIZE));
         }
         this.history = history;
     }
 
     public void setPulseScore(int pulseScore) {
-        if (pulseScore < 0 || pulseScore > 100){
-            throw new IllegalArgumentException("Pulse score must be between 0 and 100");
+        if (pulseScore < 0 || pulseScore > 100) {
+            throw new IllegalArgumentException(String.format("Pulse score (%d) must fall bounds [0, 100]", pulseScore));
         }
         this.pulseScore = pulseScore;
     }
@@ -62,8 +74,8 @@ public class EndpointState {
     public void setPrevPulseScore(int prevPulseScore) {this.prevPulseScore = prevPulseScore;}
 
     public void setAnomalyScore(double anomalyScore) {
-        if (anomalyScore < 0.0 || anomalyScore > 1.0){
-            throw new IllegalArgumentException("Anomaly score must be between 0.0 and 1.0");
+        if (anomalyScore < 0.0 || anomalyScore > 1.0) {
+            throw new IllegalArgumentException(String.format("Anomaly score (%.2f) must fall bounds [0.0, 1.0]", anomalyScore));
         } 
         this.anomalyScore = anomalyScore;
     }
