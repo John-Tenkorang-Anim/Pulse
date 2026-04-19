@@ -9,6 +9,10 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 
+/**
+ * Attempts a single TCP connection to one endpoint and measures latency.
+ * Blocks during network operation. Never throws.
+ */
 public class Prober {
 
     private static final Logger LOGGER = Logger.getLogger(Prober.class.getName());

@@ -3,9 +3,12 @@ package src.pulse.service;
 import src.pulse.model.*;
 import java.util.Objects;
 
+/**
+ * Computes a normalized Pulse Score (0–100) from EndpointState history.
+ * Pure arithmetic. No I/O. No threads.
+ */
 public class ScoreEngine {
 
-    // Prevent instantiation of purely functional utility class
     private ScoreEngine() {}
 
     /**
@@ -36,7 +39,6 @@ public class ScoreEngine {
 
         if (count > 0) {
             long avgLatency = totalLatency / count;
-            // Use double division to preserve granularity before scaling
             latencyHealth = Math.max(0, 100.0 - (((double) avgLatency / latencyThreshold) * 100.0));
         }
         int transitions = state.getConsecutiveDownCount();
@@ -44,7 +46,6 @@ public class ScoreEngine {
         
         double score = (reliability * 0.5) + (latencyHealth * 0.3) + (stability * 0.2);
         
-        // Clamp bounds to 0-100 defensively
         int result = (int) Math.round(score);
         return Math.max(0, Math.min(100, result));
 

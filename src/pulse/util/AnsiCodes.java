@@ -1,6 +1,9 @@
 package src.pulse.util;
 
-public class AnsiCodes {
+/**
+ * Terminal escape codes for colored dashboard output.
+ */
+public final class AnsiCodes {
 
     private AnsiCodes() {}
     public static final String RESET   = "\033[0m";

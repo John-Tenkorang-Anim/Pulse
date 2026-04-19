@@ -4,6 +4,10 @@ import src.pulse.model.AlertEvent;
 import src.pulse.model.PeerMessage;
 import src.pulse.model.ProbeResult;
 
+/**
+ * Formats model objects to newline-delimited JSON strings for output.
+ * Static methods only. No instantiation.
+ */
 public class JsonFormatter {
 
     private JsonFormatter() {}

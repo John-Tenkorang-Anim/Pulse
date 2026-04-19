@@ -88,7 +88,7 @@ public class AlertEngine {
             LOGGER.info("AlertEngine started successfully.");
             while (running && !Thread.currentThread().isInterrupted()) {
                 try {
-                    ProbeResult result = rawQueue.take();              // step 1
+                    ProbeResult result = rawQueue.take();
                     processResult(result);
                 } catch (InterruptedException e) {
                     LOGGER.log(Level.WARNING, "AlertEngine interrupted, stopping...", e);
@@ -130,56 +130,47 @@ public class AlertEngine {
         int    port = result.port();
         String key  = stateKey(result.nodeId(), host, port);
 
-        // steps 2–3: fan-out copies to anomaly and persistence pipelines
-        enqueue(anomalyQueue, result, "anomalyQueue");                
-        enqueue(dbQueue,      result, "dbQueue");                     
+        enqueue(anomalyQueue, result, "anomalyQueue");
+        enqueue(dbQueue,      result, "dbQueue");
 
-        // step 4: look up or create EndpointState
         EndpointState es = state.computeIfAbsent(key,
             k -> new EndpointState(result.nodeId(), host, port));
 
-        // step 5: append to history, trim if > HISTORY_WINDOW_SIZE
         LinkedList<ProbeResult> history = es.getHistory();
         history.addLast(result);
         while (history.size() > HISTORY_WINDOW_SIZE) {
             history.removeFirst();
         }
 
-        // step 6: increment total probes
         es.setTotalProbes(es.getTotalProbes() + 1);
 
-        // steps 7–8: reachability-based status transitions
         if (result.reachable()) {
             handleReachable(es, result);
         } else {
             handleUnreachable(es, result);
         }
 
-        // step 9: compute pulse score
         int pulseScore = ScoreEngine.computeScore(es, latencyThresholdMs);
         es.setPulseScore(pulseScore);
 
-        // steps 10–11: score-drop detection
         int prevScore = es.getPrevPulseScore();
-        if (prevScore - pulseScore >= SCORE_DROP_THRESHOLD) {           
+        if (prevScore - pulseScore >= SCORE_DROP_THRESHOLD) {
             emitAlert(es, AlertType.SCORE_DROP,
                 String.format("Pulse score dropped from %d to %d (delta %d)",
                     prevScore, pulseScore, prevScore - pulseScore));
         }
-        es.setPrevPulseScore(pulseScore);                               
+        es.setPrevPulseScore(pulseScore);
 
-        // steps 12–14: anomaly evaluation
         double currentAnomaly = anomalyScores.getOrDefault(
-            host + ":" + port, 0.0);                                    
-        es.setAnomalyScore(currentAnomaly);                             
+            host + ":" + port, 0.0);
+        es.setAnomalyScore(currentAnomaly);
 
-        if (currentAnomaly > anomalyThreshold && isModelTrained(host, port)) { 
+        if (currentAnomaly > anomalyThreshold && isModelTrained(host, port)) {
             emitAlert(es, AlertType.ANOMALY,
                 String.format("Anomaly score %.3f exceeds threshold %.3f",
                     currentAnomaly, anomalyThreshold));
         }
 
-        // step 15: trigger quorum evaluation
         quorumEngine.evaluate(host, port);
     }
 
@@ -192,19 +183,13 @@ public class AlertEngine {
      * @param result the reachable probe result
      */
     private void handleReachable(EndpointState es, ProbeResult result) {
-        // step 7a: increment successful probes
         es.setSuccessfulProbes(es.getSuccessfulProbes() + 1);
-
-        // step 7b: update latency
         es.setLatencyMs(result.latencyMs());
-
-        // step 7c: reset consecutive down count
         es.setConsecutiveDownCount(0);
 
         Status previous = es.getCurrentStatus();
 
         if (result.latencyMs() > latencyThresholdMs && previous != Status.DEGRADED) {
-            // step 7d: latency exceeded threshold — transition to DEGRADED
             es.setCurrentStatus(Status.DEGRADED);
             es.setLastChange(Instant.now());
             emitAlert(es, AlertType.DEGRADED,
@@ -214,14 +199,12 @@ public class AlertEngine {
         } else if (previous == Status.DOWN
                 || previous == Status.CRITICAL
                 || previous == Status.DEGRADED) {
-            // step 7e: was previously impaired — emit RECOVERY, set UP
             es.setCurrentStatus(Status.UP);
             es.setLastChange(Instant.now());
             emitAlert(es, AlertType.RECOVERY,
                 String.format("Endpoint recovered from %s", previous));
 
         } else {
-            // step 7f: already healthy — stay UP
             es.setCurrentStatus(Status.UP);
         }
     }
@@ -234,27 +217,23 @@ public class AlertEngine {
      * @param result the unreachable probe result
      */
     private void handleUnreachable(EndpointState es, ProbeResult result) {
-        // step 8a: increment consecutive down count
         int downCount = es.getConsecutiveDownCount() + 1;
         es.setConsecutiveDownCount(downCount);
 
         Status previous = es.getCurrentStatus();
 
         if (downCount >= CRITICAL_THRESHOLD && previous != Status.CRITICAL) {
-            // step 8b: exceeded critical threshold — transition to CRITICAL
             es.setCurrentStatus(Status.CRITICAL);
             es.setLastChange(Instant.now());
             emitAlert(es, AlertType.CRITICAL,
                 String.format("Endpoint unreachable for %d consecutive probes", downCount));
 
         } else if (previous != Status.CRITICAL) {
-            // step 8c: below critical threshold but not yet critical — set DOWN
             es.setCurrentStatus(Status.DOWN);
             es.setLastChange(Instant.now());
             emitAlert(es, AlertType.DOWN,
                 String.format("Endpoint unreachable (consecutive: %d)", downCount));
         }
-        // If already CRITICAL, do not re-emit — transition-only policy
     }
 
 

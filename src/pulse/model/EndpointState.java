@@ -1,6 +1,7 @@
 package src.pulse.model;
 import java.time.Instant;
 import java.util.LinkedList;
+import java.util.Objects;
 import src.pulse.util.PulseConstants;
 
 /**
@@ -31,8 +32,8 @@ public class EndpointState {
      * @param port the target TCP port
      */
     public EndpointState(String nodeId, String host, int port) {
-        this.nodeId = nodeId;
-        this.host = host;
+        this.nodeId = Objects.requireNonNull(nodeId, "nodeId must not be null");
+        this.host = Objects.requireNonNull(host, "host must not be null");
         this.port = port;
         this.currentStatus = Status.UNKNOWN;
         this.latencyMs = -1;

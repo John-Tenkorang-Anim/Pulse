@@ -5,6 +5,10 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
+/**
+ * Instant formatting helpers for dashboard display and JSON output.
+ * Static methods only. No instantiation.
+ */
 public class TimeUtils {
 
     private TimeUtils() {}

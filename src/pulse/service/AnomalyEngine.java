@@ -9,6 +9,12 @@ import java.util.logging.Logger;
 
 import static src.pulse.util.PulseConstants.*;
 
+/**
+ * Trains a per-endpoint autoencoder on stored latency history,
+ * runs inference on each new probe, and publishes anomaly scores.
+ * Runs on a single dedicated thread.
+ */
+
 public class AnomalyEngine {
 
     private static final Logger LOGGER = Logger.getLogger(AnomalyEngine.class.getName());
@@ -20,7 +26,6 @@ public class AnomalyEngine {
     private final String                          nodeId;
     private final int                             latencyThresholdMs;
 
-    // one AnomalyModel per "host:port" key
     private final Map<String, AnomalyModel> models = new ConcurrentHashMap<>();
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
@@ -31,15 +36,24 @@ public class AnomalyEngine {
 
     private volatile boolean running = true;
 
+    /**
+     * Constructs the AnomalyEngine with all required dependencies.
+     *
+     * @param anomalyQueue      incoming probe results for anomaly processing
+     * @param anomalyScores     shared map for publishing computed anomaly scores
+     * @param db                database writer for loading/saving weights and history
+     * @param nodeId            identifier of the local node
+     * @param latencyThresholdMs latency ceiling used for input normalization
+     */
     public AnomalyEngine(BlockingQueue<ProbeResult> anomalyQueue,
                          ConcurrentHashMap<String, Double> anomalyScores,
                          DatabaseWriter db,
                          String nodeId,
                          int latencyThresholdMs) {
-        this.anomalyQueue       = anomalyQueue;
-        this.anomalyScores      = anomalyScores;
-        this.db                 = db;
-        this.nodeId             = nodeId;
+        this.anomalyQueue       = Objects.requireNonNull(anomalyQueue, "anomalyQueue must not be null");
+        this.anomalyScores      = Objects.requireNonNull(anomalyScores, "anomalyScores must not be null");
+        this.db                 = Objects.requireNonNull(db, "db must not be null");
+        this.nodeId             = Objects.requireNonNull(nodeId, "nodeId must not be null");
         this.latencyThresholdMs = latencyThresholdMs;
     }
 
@@ -107,16 +121,13 @@ public class AnomalyEngine {
         int count = model.getSampleCount();
 
         if (count < TRAINING_MIN_SAMPLES) {
-            // not enough data yet — score stays 0.0
             anomalyScores.put(key, 0.0);
             return;
         }
 
         if (count == TRAINING_MIN_SAMPLES) {
-            // just crossed the threshold — train for the first time
             trainModel(model);
         } else if (count % RETRAIN_INTERVAL == 0) {
-            // periodic retrain on full history
             trainModel(model);
         }
 
@@ -146,13 +157,10 @@ public class AnomalyEngine {
             return; // not enough data to form even one window
         }
 
-        // normalize
         double[] normalized = new double[history.size()];
         for (int i = 0; i < history.size(); i++) {
             normalized[i] = normalize(history.get(i));
         }
-
-        // build sliding windows
         List<double[]> windows = new ArrayList<>();
         int windowSize = AnomalyModel.AUTOENCODER_INPUT_SIZE;
         for (int i = 0; i <= normalized.length - windowSize; i++) {
@@ -161,7 +169,6 @@ public class AnomalyEngine {
             windows.add(window);
         }
 
-        // SGD — TRAINING_EPOCHS passes over all windows
         for (int epoch = 0; epoch < TRAINING_EPOCHS; epoch++) {
             for (double[] window : windows) {
                 sgdStep(model, window);
@@ -170,7 +177,7 @@ public class AnomalyEngine {
 
         model.setTrained(true);
         db.saveWeights(nodeId, model);
-        LOGGER.info(String.format("Trained model for %s on %d windows.",
+        LOGGER.info(() -> String.format("Trained model for %s on %d windows.",
             key(model.getHost(), model.getPort()),
             windows.size()));
     }
@@ -190,9 +197,8 @@ public class AnomalyEngine {
         double[]   iB = model.getInputBias();
         double[]   oB = model.getOutputBias();
 
-        // --- forward pass ---
 
-        // hidden layer: hiddenRaw[j] = sum(iW[j][k] * input[k]) + iB[j]
+
         double[] hiddenRaw = new double[hiddenSize];
         for (int j = 0; j < hiddenSize; j++) {
             hiddenRaw[j] = iB[j];
@@ -201,13 +207,11 @@ public class AnomalyEngine {
             }
         }
 
-        // apply relu
         double[] hidden = new double[hiddenSize];
         for (int j = 0; j < hiddenSize; j++) {
             hidden[j] = relu(hiddenRaw[j]);
         }
 
-        // output layer: output[i] = sum(oW[i][j] * hidden[j]) + oB[i]
         double[] output = new double[inputSize];
         for (int i = 0; i < inputSize; i++) {
             output[i] = oB[i];
@@ -216,15 +220,11 @@ public class AnomalyEngine {
             }
         }
 
-        // --- backward pass ---
-
-        // gradient of MSE loss w.r.t. output
         double[] dOutput = new double[inputSize];
         for (int i = 0; i < inputSize; i++) {
             dOutput[i] = 2.0 * (output[i] - input[i]) / inputSize;
         }
 
-        // gradient w.r.t. hidden (chain rule through outputWeights)
         double[] dHidden = new double[hiddenSize];
         for (int j = 0; j < hiddenSize; j++) {
             double sum = 0.0;
@@ -234,9 +234,6 @@ public class AnomalyEngine {
             dHidden[j] = sum * reluDerivative(hiddenRaw[j]);
         }
 
-        // --- weight updates ---
-
-        // output weights and bias
         for (int i = 0; i < inputSize; i++) {
             for (int j = 0; j < hiddenSize; j++) {
                 oW[i][j] -= LEARNING_RATE * dOutput[i] * hidden[j];
@@ -244,7 +241,6 @@ public class AnomalyEngine {
             oB[i] -= LEARNING_RATE * dOutput[i];
         }
 
-        // input weights and bias
         for (int j = 0; j < hiddenSize; j++) {
             for (int k = 0; k < inputSize; k++) {
                 iW[j][k] -= LEARNING_RATE * dHidden[j] * input[k];
@@ -270,7 +266,6 @@ public class AnomalyEngine {
         double[]   iB = model.getInputBias();
         double[]   oB = model.getOutputBias();
 
-        // hidden layer
         double[] hidden = new double[hiddenSize];
         for (int j = 0; j < hiddenSize; j++) {
             hidden[j] = iB[j];
@@ -280,7 +275,6 @@ public class AnomalyEngine {
             hidden[j] = relu(hidden[j]);
         }
 
-        // output layer
         double[] output = new double[inputSize];
         for (int i = 0; i < inputSize; i++) {
             output[i] = oB[i];
@@ -289,7 +283,6 @@ public class AnomalyEngine {
             }
         }
 
-        // MSE
         double sum = 0.0;
         for (int i = 0; i < inputSize; i++) {
             double diff = output[i] - input[i];
@@ -319,10 +312,10 @@ public class AnomalyEngine {
         return input;
     }
 
-    // --- math helpers ---
+
 
     private double normalize(long latencyMs) {
-        if (latencyMs == -1) return 2.0; // unreachable = max anomaly signal
+        if (latencyMs == -1) return 2.0;
         return Math.min(2.0, latencyMs / (double) latencyThresholdMs);
     }
 

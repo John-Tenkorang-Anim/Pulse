@@ -5,10 +5,17 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * Parses config.txt into typed fields.
+ * Read once at startup. Immutable after construction.
+ */
 public class PulseConfig {
+
+    private static final Logger LOGGER = Logger.getLogger(PulseConfig.class.getName());
 
     private static final Pattern KEY_VALUE = Pattern.compile("^([\\w_]+)\\s*=\\s*(.+)$");
     private static final Pattern ENDPOINT  = Pattern.compile("^([\\w.\\-]+):(\\d+)$");
@@ -101,7 +108,7 @@ public class PulseConfig {
                         }
                         break;
                     default:
-                        System.out.println("Warning: Unknown configuration key found: " + key);
+                        LOGGER.warning("Unknown configuration key: " + key);
                 }
                 continue;
             }
@@ -114,7 +121,7 @@ public class PulseConfig {
                 continue;
             }
 
-            System.out.println("Warning: Malformed line ignored: " + line);
+            LOGGER.warning("Malformed line ignored: " + line);
         }
 
         if (pNodeId == null || pProbeIntervalSeconds == null || pLatencyThresholdMs == null ||

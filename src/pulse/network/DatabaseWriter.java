@@ -4,12 +4,17 @@ import src.pulse.model.*;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.*;
 import java.time.Instant;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+/**
+ * Persists ProbeResults and AlertEvents to SQLite.
+ * Sole owner of the JDBC connection. Runs on a single dedicated thread.
+ */
 public class DatabaseWriter {
 
     private static final Logger LOGGER = Logger.getLogger(DatabaseWriter.class.getName());
@@ -31,8 +36,8 @@ public class DatabaseWriter {
      * @param dbPath the path to the SQLite database file
      */
     public DatabaseWriter(BlockingQueue<Object> dbQueue, String dbPath) {
-        this.dbQueue = dbQueue;
-        this.dbPath  = dbPath;
+        this.dbQueue = Objects.requireNonNull(dbQueue, "dbQueue must not be null");
+        this.dbPath  = Objects.requireNonNull(dbPath, "dbPath must not be null");
     }
 
     /**
@@ -201,6 +206,12 @@ public class DatabaseWriter {
         return values;
     }
 
+    /**
+     * Persists trained autoencoder weights to the database.
+     *
+     * @param nodeId the node that trained this model
+     * @param model the trained AnomalyModel to persist
+     */
     public void saveWeights(String nodeId, AnomalyModel model) {
         String sql = "INSERT OR REPLACE INTO autoencoder_weights " +
                      "(node_id, host, port, weights_json, trained_at, sample_count) " +
@@ -218,6 +229,14 @@ public class DatabaseWriter {
         }
     }
 
+    /**
+     * Loads previously saved autoencoder weights from the database.
+     *
+     * @param nodeId the node that owns the model
+     * @param host the endpoint host
+     * @param port the endpoint port
+     * @return the deserialized AnomalyModel, or empty if none exists
+     */
     public Optional<AnomalyModel> loadWeights(String nodeId, String host, int port) {
         String sql = "SELECT weights_json, sample_count FROM autoencoder_weights " +
                      "WHERE node_id=? AND host=? AND port=?";
@@ -239,6 +258,12 @@ public class DatabaseWriter {
         return Optional.empty();
     }
 
+    /**
+     * Records the node startup session in the database.
+     *
+     * @param nodeId the node identifier
+     * @param startedAt the timestamp of node startup
+     */
     public void saveNodeSession(String nodeId, Instant startedAt) {
         String sql = "INSERT INTO node_sessions (node_id, started_at, last_seen_at) " +
                      "VALUES (?, ?, ?) " +
@@ -254,6 +279,12 @@ public class DatabaseWriter {
         }
     }
 
+    /**
+     * Updates the last-seen timestamp for a node session.
+     *
+     * @param nodeId the node identifier
+     * @param lastSeen the most recent checkpoint timestamp
+     */
     public void updateNodeSession(String nodeId, Instant lastSeen) {
         String sql = "UPDATE node_sessions SET last_seen_at = ? WHERE node_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {

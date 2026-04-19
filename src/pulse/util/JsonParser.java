@@ -5,6 +5,10 @@ import java.util.regex.Matcher;
 import src.pulse.model.*;
 
 
+/**
+ * Parses incoming JSON strings to model objects.
+ * Static methods only. No instantiation.
+ */
 public class JsonParser {
 
     private static String extractString(String json, String key) {
