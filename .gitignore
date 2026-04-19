@@ -13,3 +13,6 @@ pulse.db
 *.iml
 .vscode/
 config.txt
+
+# build artifacts
+pulse-server.jar

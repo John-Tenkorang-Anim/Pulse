@@ -79,6 +79,13 @@ public class Main {
         Broadcaster broadcaster = new Broadcaster(alertQueue, subscribers);
         broadcaster.start();
 
+        try {
+            WebServer webServer = new WebServer(8080, state, nodeStates, recentAlerts);
+            webServer.start();
+        } catch (Exception e) {
+            LOGGER.log(Level.SEVERE, "Failed to start WebServer", e);
+        }
+
         peerManager.start();
 
         Dashboard dashboard = new Dashboard(

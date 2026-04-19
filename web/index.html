@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Pulse Mesh Network Dashboard">
+    <title>Pulse | Global Network Mesh</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+
+    <div class="glass-container">
+        
+        <header class="header">
+            <div class="header-left">
+                <div class="heartbeat">♥</div>
+                <h1 class="logo">PULSE <span>MESH</span></h1>
+            </div>
+            <div class="header-right">
+                <div class="tag stat-nodes" id="nav-nodes">0 Nodes</div>
+                <div class="tag stat-time" id="nav-time">00:00:00</div>
+            </div>
+        </header>
+
+        <div class="stats-row">
+            <div class="stat-card">
+                <h3>Total Endpoints</h3>
+                <h2 id="total-endpoints">0</h2>
+            </div>
+            <div class="stat-card">
+                <h3>Total Probes</h3>
+                <h2 id="total-probes">0</h2>
+            </div>
+            <div class="stat-card highlight">
+                <h3>Active Alerts</h3>
+                <h2 id="total-alerts">0</h2>
+            </div>
+        </div>
+
+        <section class="endpoints-section">
+            <div class="section-title">
+                <span class="icon">▸</span> ENDPOINTS 
+            </div>
+            <div class="table-wrapper">
+                <table id="endpoints-table">
+                    <thead>
+                        <tr>
+                            <th>ENDPOINT</th>
+                            <th>STATUS</th>
+                            <th>LATENCY</th>
+                            <th>HISTORY</th>
+                            <th>UPTIME</th>
+                            <th>SCORE</th>
+                            <th>ANOMALY</th>
+                            <th>TREND</th>
+                            <th>MESH</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic from API -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <div class="secondary-grid">
+            <section class="node-health-section">
+                <div class="section-title">
+                    <span class="icon">▸</span> NODE HEALTH
+                </div>
+                <div class="table-wrapper">
+                    <table id="nodes-table">
+                        <thead>
+                            <tr>
+                                <th>NODE</th>
+                                <th>STATUS</th>
+                                <th>HEARTBEAT</th>
+                                <th>RTT</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Dynamic -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="alerts-section">
+                <div class="section-title">
+                    <span class="icon">▸</span> RECENT ALERTS
+                </div>
+                <div class="alerts-list" id="alerts-list">
+                    <!-- Dynamic -->
+                </div>
+            </section>
+        </div>
+
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

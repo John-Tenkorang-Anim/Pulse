@@ -46,6 +46,7 @@ public class DatabaseWriter {
      */
     public void initSchema() {
         try {
+            Class.forName("org.sqlite.JDBC");
             this.conn = DriverManager.getConnection("jdbc:sqlite:" + this.dbPath);
             Statement stmt = this.conn.createStatement();
 
@@ -97,7 +98,7 @@ public class DatabaseWriter {
 
             stmt.close();
 
-        } catch (SQLException e) {
+        } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Fatal: database initialization failed: " + e.getMessage(), e);
             System.exit(1);
         }

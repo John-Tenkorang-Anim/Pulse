@@ -59,4 +59,39 @@ public class JsonFormatter {
             );
         }
     }
+
+    public static String format(src.pulse.model.EndpointState e) {
+        StringBuilder histArray = new StringBuilder("[");
+        var history = e.getHistory();
+        for (int i = 0; i < history.size(); i++) {
+            histArray.append(format(history.get(i)));
+            if (i < history.size() - 1) histArray.append(",");
+        }
+        histArray.append("]");
+
+        return String.format(
+            "{\"nodeId\":\"%s\",\"host\":\"%s\",\"port\":%d,\"status\":\"%s\",\"latencyMs\":%d,\"totalProbes\":%d,\"successfulProbes\":%d,\"score\":%d,\"anomalyScore\":%s,\"history\":%s}",
+            e.getNodeId(),
+            e.getHost(),
+            e.getPort(),
+            e.getCurrentStatus().name(),
+            e.getLatencyMs(),
+            e.getTotalProbes(),
+            e.getSuccessfulProbes(),
+            e.getPulseScore(),
+            e.getAnomalyScore(),
+            histArray.toString()
+        );
+    }
+
+    public static String format(src.pulse.model.NodeState n) {
+        return String.format(
+            "{\"nodeId\":\"%s\",\"address\":\"%s\",\"status\":\"%s\",\"lastHeartbeat\":\"%s\",\"rttMs\":%d}",
+            n.getNodeId(),
+            n.getAddress(),
+            n.getStatus().name(),
+            TimeUtils.formatIso(n.getLastHeartbeat()),
+            n.getRttMs()
+        );
+    }
 }
