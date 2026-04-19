@@ -293,4 +293,47 @@ public class PeerManager {
             }
         }
     }
+
+    /**
+     * Registers an inbound peer connection accepted by PeerServer.
+     * Stores the socket/writer and starts a receiver thread for this peer.
+     *
+     * @param peerId  the nodeId extracted from the peer's HELLO message
+     * @param socket  the accepted socket connection
+     * @param address the remote address string for logging
+     */
+    public void registerInboundPeer(String peerId, Socket socket, String address) {
+        try {
+            PrintWriter out = new PrintWriter(socket.getOutputStream(), true);
+            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+
+            peerWriters.put(peerId, out);
+            peerSockets.put(peerId, socket);
+
+            NodeState state = nodeStates.computeIfAbsent(peerId,
+                k -> new NodeState(k, address));
+            state.setStatus(NodeStatus.CONNECTED);
+            state.setLastHeartbeat(Instant.now());
+
+            LOGGER.info("Registered inbound peer: " + peerId + " from " + address);
+
+            executor.submit(() -> {
+                try {
+                    String line;
+                    while (running && !Thread.currentThread().isInterrupted()
+                            && (line = in.readLine()) != null) {
+                        PeerMessage msg = JsonParser.parsePeerMessage(line);
+                        handleMessage(msg, peerId);
+                    }
+                } catch (Exception e) {
+                    LOGGER.warning("Inbound peer " + peerId + " disconnected");
+                } finally {
+                    cleanupDisconnectedPeer(peerId);
+                }
+            });
+        } catch (Exception e) {
+            LOGGER.log(Level.WARNING, "Failed to register inbound peer: " + peerId, e);
+            try { socket.close(); } catch (Exception ignored) { }
+        }
+    }
 }
