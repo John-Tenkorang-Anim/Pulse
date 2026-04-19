@@ -12,3 +12,4 @@ pulse.db
 .idea/
 *.iml
 .vscode/
+config.txt

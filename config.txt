@@ -1,0 +1,19 @@
+# ─── Pulse Node Configuration ───
+
+node_id = node-a
+probe_interval_seconds = 5
+latency_threshold_ms = 200
+subscriber_port = 9000
+peer_port = 9001
+connection_timeout_ms = 3000
+db_path = pulse.db
+anomaly_threshold = 0.7
+training_min_samples = 50
+
+# ─── Peers (none for standalone testing) ───
+# peers = localhost:9002,localhost:9003
+
+# ─── Endpoints to monitor ───
+google.com:443
+github.com:443
+cloudflare.com:443

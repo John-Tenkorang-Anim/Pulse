@@ -26,6 +26,7 @@ public class AlertEngine {
     private final BlockingQueue<Object>                  dbQueue;
     private final ConcurrentHashMap<String, EndpointState> state;
     private final ConcurrentHashMap<String, Double>      anomalyScores;
+    private final CopyOnWriteArrayList<AlertEvent>       recentAlerts;
 
     private final QuorumEngine quorumEngine;
 
@@ -50,6 +51,7 @@ public class AlertEngine {
      * @param dbQueue        persistence queue consumed by the DatabaseWriter
      * @param state          global endpoint state table (nodeId:host:port → state)
      * @param anomalyScores  live anomaly scores published by the AnomalyEngine
+     * @param recentAlerts   shared list for Dashboard display (capped at RECENT_ALERTS_SIZE)
      * @param quorumEngine   cross-node consensus engine
      * @param latencyThresholdMs latency ceiling (ms) above which an endpoint
      *                           is considered degraded
@@ -62,6 +64,7 @@ public class AlertEngine {
                        BlockingQueue<Object>      dbQueue,
                        ConcurrentHashMap<String, EndpointState> state,
                        ConcurrentHashMap<String, Double>        anomalyScores,
+                       CopyOnWriteArrayList<AlertEvent>         recentAlerts,
                        QuorumEngine quorumEngine,
                        int          latencyThresholdMs,
                        double       anomalyThreshold) {
@@ -72,6 +75,7 @@ public class AlertEngine {
         this.dbQueue           = Objects.requireNonNull(dbQueue,       "dbQueue must not be null");
         this.state             = Objects.requireNonNull(state,         "state map must not be null");
         this.anomalyScores     = Objects.requireNonNull(anomalyScores, "anomalyScores must not be null");
+        this.recentAlerts      = Objects.requireNonNull(recentAlerts,  "recentAlerts must not be null");
         this.quorumEngine      = Objects.requireNonNull(quorumEngine,  "quorumEngine must not be null");
         this.latencyThresholdMs = latencyThresholdMs;
         this.anomalyThreshold   = anomalyThreshold;
@@ -265,6 +269,11 @@ public class AlertEngine {
 
         enqueue(alertQueue, event, "alertQueue");
         enqueue(dbQueue,    event, "dbQueue");
+
+        recentAlerts.add(event);
+        while (recentAlerts.size() > RECENT_ALERTS_SIZE) {
+            recentAlerts.remove(0);
+        }
     }
 
 
