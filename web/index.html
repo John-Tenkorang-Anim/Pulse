@@ -3,105 +3,155 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Pulse Mesh Network Dashboard">
-    <title>Pulse | Global Network Mesh</title>
+    <title>Pulse | Distributed Health Mesh</title>
+    
+    <!-- Modern Font: Inter for crisp numeric displays and UI text -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Pulse Styling -->
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="blob blob-1"></div>
-    <div class="blob blob-2"></div>
-    <div class="blob blob-3"></div>
 
-    <div class="glass-container">
-        
-        <header class="header">
-            <div class="header-left">
-                <div class="heartbeat">♥</div>
-                <h1 class="logo">PULSE <span>MESH</span></h1>
-            </div>
-            <div class="header-right">
-                <div class="tag stat-nodes" id="nav-nodes">0 Nodes</div>
-                <div class="tag stat-time" id="nav-time">00:00:00</div>
-            </div>
-        </header>
+    <div class="mesh-background">
+        <!-- Subtle moving gradients -->
+        <div class="glow-orb orb-1"></div>
+        <div class="glow-orb orb-2"></div>
+    </div>
 
-        <div class="stats-row">
-            <div class="stat-card">
-                <h3>Total Endpoints</h3>
-                <h2 id="total-endpoints">0</h2>
+    <!-- Navigation Bar -->
+    <header class="glass-header">
+        <div class="header-content">
+            <div class="logo">
+                <svg class="pulse-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M3 12H7L10 4L14 20L17 12H21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <h1>Pulse</h1>
             </div>
-            <div class="stat-card">
-                <h3>Total Probes</h3>
-                <h2 id="total-probes">0</h2>
-            </div>
-            <div class="stat-card highlight">
-                <h3>Active Alerts</h3>
-                <h2 id="total-alerts">0</h2>
+            <div class="status-indicator">
+                <span class="dot active"></span>
+                <span class="status-text">Mesh Live</span>
             </div>
         </div>
+    </header>
 
-        <section class="endpoints-section">
-            <div class="section-title">
-                <span class="icon">▸</span> ENDPOINTS 
+    <main class="dashboard-container">
+        
+        <!-- Top Status Overview -->
+        <section class="overview-grid">
+            <div class="glass-card stat-card">
+                <h3>Global Pulse Score</h3>
+                <div class="stat-value" id="global-score">--</div>
+                <div class="stat-trend" id="global-trend">Initializing...</div>
             </div>
-            <div class="table-wrapper">
-                <table id="endpoints-table">
-                    <thead>
-                        <tr>
-                            <th>ENDPOINT</th>
-                            <th>STATUS</th>
-                            <th>LATENCY</th>
-                            <th>HISTORY</th>
-                            <th>UPTIME</th>
-                            <th>SCORE</th>
-                            <th>ANOMALY</th>
-                            <th>TREND</th>
-                            <th>MESH</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <!-- Dynamic from API -->
-                    </tbody>
-                </table>
+            <div class="glass-card stat-card">
+                <h3>Active Endpoints</h3>
+                <div class="stat-value" id="active-endpoints">--</div>
+                <div class="stat-trend neutral">Monitored</div>
+            </div>
+            <div class="glass-card stat-card">
+                <h3>Mesh Nodes</h3>
+                <div class="stat-value" id="mesh-nodes">--</div>
+                <div class="stat-trend positive">Quorum Achieved</div>
             </div>
         </section>
 
-        <div class="secondary-grid">
-            <section class="node-health-section">
-                <div class="section-title">
-                    <span class="icon">▸</span> NODE HEALTH
+        <!-- Main Dashboard Split Layout -->
+        <div class="dashboard-split">
+            
+            <!-- Left Panel: Endpoint Telemetry -->
+            <section class="endpoints-section">
+                <div class="section-header">
+                    <h2>Endpoint Telemetry</h2>
+                    <div class="live-pulse"></div>
                 </div>
-                <div class="table-wrapper">
-                    <table id="nodes-table">
-                        <thead>
-                            <tr>
-                                <th>NODE</th>
-                                <th>STATUS</th>
-                                <th>HEARTBEAT</th>
-                                <th>RTT</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <!-- Dynamic -->
-                        </tbody>
-                    </table>
+                
+                <div class="endpoints-grid" id="endpoints-container">
+                    <!-- Endpoint Cards will be dynamically injected here -->
+                    <div class="glass-skeleton"></div>
+                    <div class="glass-skeleton"></div>
+                    <div class="glass-skeleton"></div>
                 </div>
             </section>
 
-            <section class="alerts-section">
-                <div class="section-title">
-                    <span class="icon">▸</span> RECENT ALERTS
+            <!-- Right Panel: Real-time Alerts & Mesh Status -->
+            <aside class="alerts-section">
+                <div class="glass-card alerts-card">
+                    <div class="section-header">
+                        <h2>System Events</h2>
+                        <span class="badge" id="alert-count">0</span>
+                    </div>
+                    
+                    <div class="alerts-list" id="alerts-container">
+                        <!-- Alerts will be injected here -->
+                        <div class="no-alerts-placeholder">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M12 22C13.1 22 14 21.1 14 20H10C10 21.1 10.9 22 12 22ZM18 16V11C18 7.93 16.36 5.36 13.5 4.68V4C13.5 3.17 12.83 2.5 12 2.5C11.17 2.5 10.5 3.17 10.5 4V4.68C7.63 5.36 6 7.92 6 11V16L4 18V19H20V18L18 16Z"/>
+                            </svg>
+                            <p>Mesh is perfectly stable. Waiting for events...</p>
+                        </div>
+                    </div>
                 </div>
-                <div class="alerts-list" id="alerts-list">
-                    <!-- Dynamic -->
+                
+                <div class="glass-card mesh-card">
+                    <div class="section-header">
+                        <h2>Connected Nodes</h2>
+                    </div>
+                    <ul class="node-list" id="nodes-container">
+                        <!-- Nodes list injected here -->
+                    </ul>
                 </div>
-            </section>
+            </aside>
         </div>
 
-    </div>
+    </main>
+
+    <!-- Template for Endpoint Card (Used natively via template tag to build DOM) -->
+    <template id="endpoint-template">
+        <div class="glass-card endpoint-card">
+            <div class="endpoint-header">
+                <div>
+                    <h3 class="host-title">host</h3>
+                    <span class="port-badge">port</span>
+                </div>
+                <div class="endpoint-status-pill">status</div>
+            </div>
+            
+            <div class="metrics-grid">
+                <div class="metric">
+                    <span class="label">PULSE SCORE</span>
+                    <span class="value score-val">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">ANOMALY</span>
+                    <span class="value anomaly-val">--</span>
+                </div>
+                <div class="metric">
+                    <span class="label">LATENCY</span>
+                    <span class="value latency-val">--</span>
+                </div>
+            </div>
+            
+            <div class="history-bar-chart">
+                <!-- Bar chart elements generated by JS -->
+            </div>
+        </div>
+    </template>
+
+    <template id="alert-template">
+        <div class="alert-item">
+            <div class="alert-icon"></div>
+            <div class="alert-content">
+                <div class="alert-header">
+                    <span class="alert-host">Host</span>
+                    <span class="alert-time">Time</span>
+                </div>
+                <p class="alert-msg">Message goes here</p>
+            </div>
+        </div>
+    </template>
 
     <script src="app.js"></script>
 </body>

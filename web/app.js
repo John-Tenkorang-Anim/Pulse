@@ -1,156 +1,209 @@
+/**
+ * Pulse Dashboard App
+ * Polls the backend Java WebServer at /api/state and manages the UI DOM state.
+ */
+
 const API_ENDPOINT = '/api/state';
+const POLL_INTERVAL_MS = 2000;
 
-// DOM Elements
-const domEndpointsTable = document.querySelector('#endpoints-table tbody');
-const domNodesTable = document.querySelector('#nodes-table tbody');
-const domAlertsList = document.getElementById('alerts-list');
-const domTotalEndpoints = document.getElementById('total-endpoints');
-const domTotalProbes = document.getElementById('total-probes');
-const domTotalAlerts = document.getElementById('total-alerts');
-const domNavNodes = document.getElementById('nav-nodes');
-const domNavTime = document.getElementById('nav-time');
+document.addEventListener('DOMContentLoaded', () => {
+    // Start Polling Loop
+    setInterval(fetchState, POLL_INTERVAL_MS);
+    fetchState(); // Initial fetch
+});
 
-// Update Clock
-setInterval(() => {
-    const now = new Date();
-    domNavTime.textContent = now.toTimeString().split(' ')[0];
-}, 1000);
-
-// Colors and Icons mapping (Synced with Backend ANSI logic)
-function getStatusColorClass(status) {
-    if (['UP', 'CONNECTED', 'HEALTHY'].includes(status)) return 'status-green';
-    if (['DEGRADED'].includes(status)) return 'status-yellow';
-    if (['CRITICAL', 'DOWN'].includes(status)) return 'status-red';
-    if (['LOST', 'SPLIT_BRAIN', 'ANOMALY'].includes(status)) return 'status-magenta';
-    return 'status-dim';
-}
-
-function buildBar(score, length = 5) {
-    const filled = Math.round((score / 100) * length);
-    let bar = '';
-    for (let i = 0; i < length; i++) {
-        bar += (i < filled) ? '█' : '░';
-    }
-    return bar;
-}
-
-function buildSparkline(history) {
-    const blocks = [' ', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    let spark = '';
-    
-    // Process up to last 10, align right if less
-    const padded = [...history].reverse();
-    for (let i = 0; i < 10; i++) {
-        if (i < padded.length) {
-            const probe = padded[i];
-            if (!probe.reachable) {
-                spark += '<span class="status-red">x</span>';
-            } else {
-                let lvl = Math.min(7, Math.floor(probe.latencyMs / 10));
-                // simple scaling
-                spark += `<span class="status-green">${blocks[lvl] || '█'}</span>`;
-            }
-        } else {
-            spark += `<span class="opacity-dim"> </span>`;
-        }
-    }
-    // Need to reverse back to show left-to-right chronological
-    return spark;
-}
-
+/**
+ * Fetches the global mesh state from the Java WebServer ApiHandler
+ */
 async function fetchState() {
     try {
         const response = await fetch(API_ENDPOINT);
-        if (!response.ok) throw new Error('API down');
+        if (!response.ok) throw new Error('Network response was not ok');
         const state = await response.json();
-        render(state);
-    } catch (err) {
-        console.error("Pulse API fetch failed", err);
-        domNavNodes.textContent = "API OFFLINE";
-        domNavNodes.className = "tag status-red";
-    }
-}
-
-function render(state) {
-    const { endpoints, nodes, alerts } = state;
-
-    // ----- Metrics
-    let totalProbes = 0;
-    endpoints.forEach(e => totalProbes += e.totalProbes);
-
-    domTotalEndpoints.textContent = endpoints.length;
-    domTotalProbes.textContent = totalProbes;
-    domTotalAlerts.textContent = alerts.length;
-    domNavNodes.textContent = `${1 + nodes.length} Node(s)`; // 1 self + peers
-    domNavNodes.className = "tag";
-
-    // ----- Endpoints Table
-    domEndpointsTable.innerHTML = '';
-    endpoints.forEach(ep => {
-        const statusClass = getStatusColorClass(ep.status);
-        const uptime = ep.totalProbes > 0 
-            ? ((ep.successfulProbes / ep.totalProbes) * 100).toFixed(1) 
-            : '0.0';
         
-        let anomalyTxt = ep.anomalyScore < 0.01 ? "training" : ep.anomalyScore.toFixed(3);
-        let anomalyClass = ep.anomalyScore > 0.70 ? 'status-magenta' : 'status-dim';
-
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-            <td>${ep.host}:${ep.port}</td>
-            <td class="${statusClass}">● ${ep.status}</td>
-            <td>
-                <span class="${statusClass}">${buildBar(100 - ep.latencyMs, 10)}</span> 
-                ${ep.latencyMs >= 0 ? ep.latencyMs + 'ms' : '---'}
-            </td>
-            <td>${buildSparkline(ep.history)}</td>
-            <td>${uptime}%</td>
-            <td>${buildBar(ep.score, 5)}</td>
-            <td class="${anomalyClass}">${anomalyTxt}</td>
-            <td class="status-dim">→</td>
-            <td class="status-dim">●</td>
-        `;
-        domEndpointsTable.appendChild(tr);
-    });
-
-    // ----- Nodes Table
-    domNodesTable.innerHTML = '';
-    if (nodes.length === 0) {
-        domNodesTable.innerHTML = `<tr><td colspan="4" class="status-dim">Standalone mode — no peers configured.</td></tr>`;
-    } else {
-        nodes.forEach(n => {
-            const statusClass = getStatusColorClass(n.status);
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td>${n.nodeId}</td>
-                <td class="${statusClass}">● ${n.status}</td>
-                <td class="status-dim">${n.lastHeartbeat}</td>
-                <td>${n.rttMs >= 0 ? n.rttMs + 'ms' : '---'}</td>
-            `;
-            domNodesTable.appendChild(tr);
-        });
-    }
-
-    // ----- Alerts List
-    domAlertsList.innerHTML = '';
-    if (alerts.length === 0) {
-        domAlertsList.innerHTML = `<p class="status-dim">No alerts yet.</p>`;
-    } else {
-        alerts.slice().reverse().forEach(a => {
-            const el = document.createElement('div');
-            el.className = `alert-item type-${a.type.replace(/\s+/g, '_')}`;
-            el.innerHTML = `
-                <div class="alert-time">${new Date(a.ts).toLocaleTimeString()}</div>
-                <div class="alert-desc">
-                    <span class="alert-host">${a.host}</span> — ${a.message}
-                </div>
-                <div><strong>${a.type}</strong></div>
-            `;
-            domAlertsList.appendChild(el);
-        });
+        updateGlobalMetrics(state);
+        renderEndpoints(state.endpoints || []);
+        renderNodes(state.nodes || []);
+        renderAlerts(state.alerts || []);
+        
+        updateStatusIndicator(true);
+    } catch (error) {
+        console.warn("Failed to fetch Pulse State:", error);
+        updateStatusIndicator(false);
     }
 }
 
-// Start Polling Loop
-fetchState();
-setInterval(fetchState, 1000);
+function updateStatusIndicator(isLive) {
+    const dot = document.querySelector('.status-indicator .dot');
+    const text = document.querySelector('.status-indicator .status-text');
+    if (isLive) {
+        dot.classList.add('active');
+        text.textContent = 'Mesh Live';
+    } else {
+        dot.classList.remove('active');
+        text.textContent = 'Mesh Disconnected';
+    }
+}
+
+/**
+ * Aggregates endpoint data to update the top summary statistics
+ */
+function updateGlobalMetrics(state) {
+    const endpoints = state.endpoints || [];
+    
+    // Total Endpoints
+    document.getElementById('active-endpoints').textContent = endpoints.length;
+    document.getElementById('mesh-nodes').textContent = (state.nodes || []).length;
+    
+    // Compute Global Score
+    if (endpoints.length === 0) {
+        document.getElementById('global-score').textContent = '--';
+        document.getElementById('global-trend').textContent = 'Awaiting data...';
+        return;
+    }
+
+    let totalScore = 0;
+    endpoints.forEach(ep => totalScore += ep.pulseScore);
+    const avgScore = Math.round(totalScore / endpoints.length);
+    
+    const scoreEl = document.getElementById('global-score');
+    scoreEl.textContent = avgScore;
+    
+    // Decorate Global Score color
+    if (avgScore >= 80) scoreEl.style.color = 'var(--status-up)';
+    else if (avgScore >= 50) scoreEl.style.color = 'var(--status-degraded)';
+    else scoreEl.style.color = 'var(--status-down)';
+
+    // Trend simply mapping the first endpoint for demonstration or 'Stable'
+    document.getElementById('global-trend').textContent = 'Live Aggregation';
+}
+
+/**
+ * Reconciles the DOM grid of Endpoint Cards
+ */
+function renderEndpoints(endpoints) {
+    const container = document.getElementById('endpoints-container');
+    const template = document.getElementById('endpoint-template');
+    
+    // Clear skeletons on first load, or just fully re-render for simplicity 
+    // In a reactive framework we'd use a diff API, but for vanilla we innerHTML reset
+    container.innerHTML = '';
+    
+    endpoints.forEach(ep => {
+        const clone = template.content.cloneNode(true);
+        
+        clone.querySelector('.host-title').textContent = ep.host;
+        clone.querySelector('.port-badge').textContent = `:${ep.port}`;
+        
+        const pill = clone.querySelector('.endpoint-status-pill');
+        pill.textContent = ep.currentStatus;
+        pill.className = `endpoint-status-pill status-${ep.currentStatus.toLowerCase()}`;
+        
+        clone.querySelector('.score-val').textContent = ep.pulseScore;
+        clone.querySelector('.anomaly-val').textContent = ep.anomalyScore ? ep.anomalyScore.toFixed(3) : '0.000';
+        clone.querySelector('.latency-val').textContent = ep.latencyMs >= 0 ? `${ep.latencyMs}ms` : 'ERR';
+        
+        // Build History Chart Mini-bars
+        const chart = clone.querySelector('.history-bar-chart');
+        const history = ep.history || [];
+        
+        // Ensure we always show empty bars if history is short to maintain layout
+        const maxBars = 10;
+        const displayHistory = history.slice(-maxBars);
+        
+        for (let i = 0; i < maxBars; i++) {
+            const bar = document.createElement('div');
+            bar.className = 'history-bar';
+            
+            if (i < displayHistory.length) {
+                const res = displayHistory[i];
+                if (!res.reachable) {
+                    bar.classList.add('failed');
+                } else {
+                    // Height is inversely proportional to latency for "health", 
+                    // or directly proportional? Usually smaller bar = faster.
+                    // Normalize assuming 1000ms is max height
+                    const h = Math.min(100, Math.max(10, (res.latencyMs / 1000) * 100));
+                    bar.style.height = `${h}%`;
+                }
+            } else {
+                bar.style.height = '0%'; // Empty
+                bar.style.opacity = '0';
+            }
+            chart.appendChild(bar);
+        }
+        
+        container.appendChild(clone);
+    });
+    
+    if (endpoints.length === 0) {
+        container.innerHTML = '<div style="color: var(--text-muted);">No monitored endpoints found...</div>';
+    }
+}
+
+/**
+ * Renders the latest System Alert Events
+ */
+function renderAlerts(alerts) {
+    const container = document.getElementById('alerts-container');
+    const badge = document.getElementById('alert-count');
+    const template = document.getElementById('alert-template');
+    
+    badge.textContent = alerts.length;
+    
+    if (alerts.length === 0) {
+        return; // Leave the "No Alerts" placeholder natively there
+    }
+    
+    container.innerHTML = '';
+    
+    // Render top 10 most recent
+    alerts.slice().reverse().slice(0, 10).forEach(alert => {
+        const clone = template.content.cloneNode(true);
+        const item = clone.querySelector('.alert-item');
+        
+        item.classList.add(alert.type); // color coding
+        
+        clone.querySelector('.alert-host').textContent = alert.host;
+        
+        // Format time
+        const date = new Date(alert.timestamp);
+        clone.querySelector('.alert-time').textContent = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second:'2-digit' });
+        
+        clone.querySelector('.alert-msg').textContent = alert.message;
+        
+        container.appendChild(clone);
+    });
+}
+
+/**
+ * Renders connected meshed nodes in the sidebar
+ */
+function renderNodes(nodes) {
+    const container = document.getElementById('nodes-container');
+    container.innerHTML = '';
+    
+    nodes.forEach(node => {
+        const li = document.createElement('li');
+        li.className = 'node-item';
+        
+        const dot = document.createElement('div');
+        dot.className = 'node-indicator';
+        
+        const id = document.createElement('span');
+        id.textContent = node.nodeId;
+        
+        const addr = document.createElement('span');
+        addr.className = 'node-address';
+        addr.textContent = `${node.host}:${node.port}`;
+        
+        li.appendChild(dot);
+        li.appendChild(id);
+        li.appendChild(addr);
+        container.appendChild(li);
+    });
+    
+    if (nodes.length === 0) {
+        container.innerHTML = '<li class="node-item" style="opacity: 0.5;">No active mesh peers</li>';
+    }
+}
