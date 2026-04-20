@@ -1,9 +1,10 @@
 # compiled output
 out/
+out-test/
 *.class
 
 # database (generated at runtime)
-pulse.db
+*.db
 
 # macOS noise
 .DS_Store
@@ -16,3 +17,5 @@ config.txt
 
 # build artifacts
 pulse-server.jar
+test_results.txt
+src/lib/junit-platform-console-standalone-*.jar

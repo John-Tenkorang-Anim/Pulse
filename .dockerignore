@@ -1,0 +1,8 @@
+out/
+out-test/
+test/lib/junit-platform-console-standalone-*.jar
+*.db
+logs/
+.git/
+.gitignore
+test.sh
