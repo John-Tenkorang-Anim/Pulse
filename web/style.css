@@ -1,9 +1,7 @@
-/* =========================================================================
-   Pulse Mesh - Global Styling & Tokens (Glassmorphism & Dark Mode)
-   ========================================================================= */
+
 
    :root {
-    /* Color Palette */
+
     --bg-dark: #0f111a;
     --glass-bg: rgba(22, 25, 43, 0.6);
     --glass-border: rgba(255, 255, 255, 0.08);
@@ -15,17 +13,15 @@
     --accent-blue: #3b82f6;
     --accent-purple: #8b5cf6;
     --accent-teal: #14b8a6;
-    
-    /* Semantic Colors */
-    --status-up: #10b981;       /* Emerald */
-    --status-degraded: #f59e0b; /* Amber */
-    --status-down: #ef4444;     /* Red */
-    --status-unknown: #6b7280;  /* Gray */
 
-    /* Typography */
+    --status-up: #10b981;       
+    --status-degraded: #f59e0b; 
+    --status-down: #ef4444;     
+    --status-unknown: #6b7280;  
+
+
     --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
     
-    /* Effects */
     --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.3);
     --blur-xl: blur(20px);
     --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -46,10 +42,6 @@ body {
     position: relative;
     line-height: 1.5;
 }
-
-/* =========================================================================
-   Background Ambient Animations
-   ========================================================================= */
 
 .mesh-background {
     position: fixed;
@@ -90,10 +82,6 @@ body {
     0% { transform: translate(0, 0) scale(1); }
     100% { transform: translate(10%, 10%) scale(1.1); }
 }
-
-/* =========================================================================
-   Header
-   ========================================================================= */
 
 .glass-header {
     position: sticky;
@@ -163,9 +151,6 @@ body {
     box-shadow: 0 0 12px var(--status-up);
 }
 
-/* =========================================================================
-   Layout & Glassmorphism
-   ========================================================================= */
 
 .dashboard-container {
     max-width: 1400px;
@@ -186,7 +171,6 @@ body {
     transition: var(--transition-smooth);
 }
 
-/* Top Overview Grid */
 .overview-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -246,10 +230,6 @@ body {
 .positive { color: var(--status-up); }
 .neutral { color: var(--accent-blue); }
 
-/* =========================================================================
-   Dashboard Split Area
-   ========================================================================= */
-
 .dashboard-split {
     display: grid;
     grid-template-columns: 2fr 1fr;
@@ -282,7 +262,6 @@ body {
     gap: 1.5rem;
 }
 
-/* Endpoint Cards */
 .endpoint-card {
     padding: 1.25rem;
     display: flex;
@@ -357,7 +336,6 @@ body {
     font-variant-numeric: tabular-nums;
 }
 
-/* History Bar Chart Mini */
 .history-bar-chart {
     display: flex;
     align-items: flex-end;
@@ -381,9 +359,6 @@ body {
     opacity: 0.8;
 }
 
-/* =========================================================================
-   Sidebar: Alerts & Nodes
-   ========================================================================= */
 
 .alerts-section {
     display: flex;
@@ -397,7 +372,6 @@ body {
     overflow-y: auto;
 }
 
-/* Customize Scrollbar inside glass */
 .alerts-card::-webkit-scrollbar, .mesh-card::-webkit-scrollbar {
     width: 6px;
 }
@@ -507,7 +481,6 @@ body {
     margin-left: auto;
 }
 
-/* Skeleton Loading */
 .glass-skeleton {
     height: 220px;
     background: var(--glass-bg);
