@@ -60,7 +60,7 @@ function updateGlobalMetrics(state) {
     }
 
     let totalScore = 0;
-    endpoints.forEach(ep => totalScore += ep.pulseScore);
+    endpoints.forEach(ep => totalScore += ep.score);
     const avgScore = Math.round(totalScore / endpoints.length);
     
     const scoreEl = document.getElementById('global-score');
@@ -89,11 +89,11 @@ function renderEndpoints(endpoints) {
         clone.querySelector('.port-badge').textContent = `:${ep.port}`;
         
         const pill = clone.querySelector('.endpoint-status-pill');
-        pill.textContent = ep.currentStatus;
-        pill.className = `endpoint-status-pill status-${ep.currentStatus.toLowerCase()}`;
+        pill.textContent = ep.status;
+        pill.className = `endpoint-status-pill status-${ep.status.toLowerCase()}`;
         
-        clone.querySelector('.score-val').textContent = ep.pulseScore;
-        clone.querySelector('.anomaly-val').textContent = ep.anomalyScore ? ep.anomalyScore.toFixed(3) : '0.000';
+        clone.querySelector('.score-val').textContent = ep.score;
+        clone.querySelector('.anomaly-val').textContent = ep.anomalyScore ? parseFloat(ep.anomalyScore).toFixed(3) : '0.000';
         clone.querySelector('.latency-val').textContent = ep.latencyMs >= 0 ? `${ep.latencyMs}ms` : 'ERR';
         
         // Build History Chart Mini-bars
@@ -158,7 +158,7 @@ function renderAlerts(alerts) {
         
         clone.querySelector('.alert-host').textContent = alert.host;
 
-        const date = new Date(alert.timestamp);
+        const date = new Date(alert.ts);
         clone.querySelector('.alert-time').textContent = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second:'2-digit' });
         
         clone.querySelector('.alert-msg').textContent = alert.message;
@@ -186,7 +186,7 @@ function renderNodes(nodes) {
         
         const addr = document.createElement('span');
         addr.className = 'node-address';
-        addr.textContent = `${node.host}:${node.port}`;
+        addr.textContent = node.address;
         
         li.appendChild(dot);
         li.appendChild(id);
