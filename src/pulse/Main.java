@@ -80,7 +80,8 @@ public class Main {
         broadcaster.start();
 
         try {
-            WebServer webServer = new WebServer(8080, state, nodeStates, recentAlerts);
+            int webPort = System.getenv("PORT") != null ? Integer.parseInt(System.getenv("PORT")) : 8080;
+            WebServer webServer = new WebServer(webPort, state, nodeStates, recentAlerts);
             webServer.start();
         } catch (Exception e) {
             LOGGER.log(Level.SEVERE, "Failed to start WebServer", e);
