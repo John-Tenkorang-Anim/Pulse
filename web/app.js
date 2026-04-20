@@ -7,7 +7,6 @@ const API_ENDPOINT = '/api/state';
 const POLL_INTERVAL_MS = 2000;
 
 document.addEventListener('DOMContentLoaded', () => {
-    // Start Polling Loop
     setInterval(fetchState, POLL_INTERVAL_MS);
     fetchState(); // Initial fetch
 });
@@ -51,11 +50,9 @@ function updateStatusIndicator(isLive) {
 function updateGlobalMetrics(state) {
     const endpoints = state.endpoints || [];
     
-    // Total Endpoints
     document.getElementById('active-endpoints').textContent = endpoints.length;
     document.getElementById('mesh-nodes').textContent = (state.nodes || []).length;
-    
-    // Compute Global Score
+
     if (endpoints.length === 0) {
         document.getElementById('global-score').textContent = '--';
         document.getElementById('global-trend').textContent = 'Awaiting data...';
@@ -69,12 +66,10 @@ function updateGlobalMetrics(state) {
     const scoreEl = document.getElementById('global-score');
     scoreEl.textContent = avgScore;
     
-    // Decorate Global Score color
     if (avgScore >= 80) scoreEl.style.color = 'var(--status-up)';
     else if (avgScore >= 50) scoreEl.style.color = 'var(--status-degraded)';
     else scoreEl.style.color = 'var(--status-down)';
 
-    // Trend simply mapping the first endpoint for demonstration or 'Stable'
     document.getElementById('global-trend').textContent = 'Live Aggregation';
 }
 
@@ -85,8 +80,6 @@ function renderEndpoints(endpoints) {
     const container = document.getElementById('endpoints-container');
     const template = document.getElementById('endpoint-template');
     
-    // Clear skeletons on first load, or just fully re-render for simplicity 
-    // In a reactive framework we'd use a diff API, but for vanilla we innerHTML reset
     container.innerHTML = '';
     
     endpoints.forEach(ep => {
@@ -127,7 +120,7 @@ function renderEndpoints(endpoints) {
                     bar.style.height = `${h}%`;
                 }
             } else {
-                bar.style.height = '0%'; // Empty
+                bar.style.height = '0%'; 
                 bar.style.opacity = '0';
             }
             chart.appendChild(bar);
@@ -152,21 +145,19 @@ function renderAlerts(alerts) {
     badge.textContent = alerts.length;
     
     if (alerts.length === 0) {
-        return; // Leave the "No Alerts" placeholder natively there
+        return; 
     }
     
     container.innerHTML = '';
     
-    // Render top 10 most recent
     alerts.slice().reverse().slice(0, 10).forEach(alert => {
         const clone = template.content.cloneNode(true);
         const item = clone.querySelector('.alert-item');
         
-        item.classList.add(alert.type); // color coding
+        item.classList.add(alert.type); 
         
         clone.querySelector('.alert-host').textContent = alert.host;
-        
-        // Format time
+
         const date = new Date(alert.timestamp);
         clone.querySelector('.alert-time').textContent = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second:'2-digit' });
         
