@@ -6,7 +6,8 @@
   "functions": {
     "api/*.py": {
       "includeFiles": "deploy/vercel/report.json",
-      "excludeFiles": "{src/**,test/**,tests/**,web/**}"
+      "excludeFiles": "{src/**,test/**,tests/**,web/**}",
+      "maxDuration": 60
     }
   }
 }

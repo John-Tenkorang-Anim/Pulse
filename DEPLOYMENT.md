@@ -44,3 +44,17 @@ Run the Java monitor on a server that can reach the endpoints you want to check.
 The hosted workspace has one viewer credential and one ingest credential for the deployment. Redis stores the latest window of up to 48 probes per service, with up to 64 services per collector. Snapshots expire after 24 hours without an upload. A probe older than 60 seconds appears as stale, even if the collector can still upload. Fault Lab and Benchmarks remain available without a token and use synthetic inputs.
 
 For a loopback-only monitor, run `python3 -m pulsebench.server --database pulse.db`. If the default port is occupied, add `--port 0` and open the address printed at startup.
+
+## Hosted HTTPS monitoring
+
+Hosted Checks runs HTTP probes from the deployment and stores the results in Redis. It works without Java, SQLite, or a collector. Use a public HTTPS health endpoint that you operate. The checker requires an IPv4 hostname, makes one GET request on port 443, expects HTTP 2xx, and records DNS, TLS, HTTP or timeout failures. It does not follow redirects.
+
+1. Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel from your Upstash database. Use a dedicated database for the workspace.
+2. Generate an operator token with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Set it as `PULSE_MONITOR_TOKEN` in Vercel and redeploy. This token grants access to configure, run and remove checks in this deployment.
+3. Open **Hosted checks**, enter the operator token, then select **Add an endpoint**. Enter a public HTTPS URL, such as your service's `/health` endpoint. Pulse immediately runs the first check and displays its response, latency, and history.
+
+### Schedule checks with the browser closed
+
+Set a second random token as `CRON_SECRET` in Vercel and redeploy. In the GitHub repository, set the Actions variable `PULSE_DEPLOYMENT_URL` to your production HTTPS origin and the Actions secret `PULSE_CRON_SECRET` to the exact same value as `CRON_SECRET`. The included **Run hosted HTTPS checks** workflow triggers the deployment every ten minutes on the default branch. You can also trigger it manually from the Actions tab to confirm setup. GitHub may delay scheduled jobs. If developing locally with a Python installation that lacks CA certificates, configure the Python trust store or point `SSL_CERT_FILE` at a trusted PEM bundle. Other schedulers can send a GET or POST to `/api/schedule` with `Authorization: Bearer <CRON_SECRET>`.
+
+Each deployment supports one workspace, up to 12 HTTPS endpoints, and the most recent 96 results per endpoint. A check can run at most once per minute per endpoint. Results reflect the deployment region and record observed success across those samples.

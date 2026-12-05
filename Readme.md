@@ -4,6 +4,10 @@
 
 Pulse pairs a Java monitoring daemon with PulseBench, a CPU-runnable benchmark for predicting service failures, detecting anomalies, and ranking possible root causes. The workbench replays held-out failures, compares evaluation results, and reads the monitor's SQLite probe history locally.
 
+## Monitor a public service
+
+Deploy Pulse with Redis and a workspace token, then add your service's public HTTPS health URL in **Hosted checks**. Pulse records actual HTTP results and response time, and a hosted scheduler can continue checks after your browser closes. [Hosted deployment setup](DEPLOYMENT.md#hosted-https-monitoring)
+
 ## Run the workbench
 
 From the repository root with Python 3.10 or newer:
@@ -17,7 +21,7 @@ Open [Pulse Workbench](http://127.0.0.1:8090).
 
 - **Fault Lab** lets you inject a latency ramp or an abrupt outage into a selected service, or replay an unchanged benchmark seed. Inspect latency, point-in-time risk, anomaly rankings, and a timeline of threshold crossings, outages, and recoveries. Once the root service fails, compare the model’s warning time with the forecast horizon. Custom runs are experiments outside the published benchmark.
 - **Model Lab** compares alert policies and plots the reliability of each model's probabilities on held-out data.
-- **Monitor** is the default workspace. Connect an authenticated remote collector for a hosted dashboard or read the Java monitor's SQLite history on loopback. Filter stale or unreachable endpoints and inspect probe history and state changes.
+- **Hosted checks** runs public HTTPS health checks from the deployed app. **Collectors** reads authenticated remote TCP probe windows or the Java monitor’s SQLite history on loopback.
 
 The pipeline writes `artifacts/report.json` with the model, feature schema hash, thresholds and results. The optional `--dataset` flag writes the 400 labeled scenarios to `artifacts/scenarios.jsonl`. Training uses the Python standard library and runs locally.
 
@@ -45,13 +49,13 @@ java -jar pulse-server.jar config.txt
 
 The example monitors the daemon's web port at `localhost:8080`. Edit the endpoint list before monitoring your own services. Open the Java dashboard at [localhost:8080](http://localhost:8080) or subscribe to newline-delimited alert events with `nc localhost 9000`. The Java runtime includes peer coordination, a terminal dashboard, anomaly scoring, and SQLite persistence. See the [monitor deployment notes](DEPLOYMENT.md).
 
-Open **Monitor** by starting the workbench with the same database path:
+Open **Collectors** by starting the workbench with the same database path:
 
 ```bash
 python3 -m pulsebench.server --database pulse.db
 ```
 
-Monitor refreshes every 15 seconds. Use `--port 0` if another process is already listening on the default port. For a hosted workspace fed by collectors on monitoring hosts, follow the [remote deployment instructions](DEPLOYMENT.md#monitor-remote-services-from-the-hosted-workbench).
+The collector view refreshes every 15 seconds. Use `--port 0` if another process is already listening on the default port. For a hosted workspace fed by collectors on monitoring hosts, follow the [remote deployment instructions](DEPLOYMENT.md#monitor-remote-services-from-the-hosted-workbench).
 
 ## Contribute
 

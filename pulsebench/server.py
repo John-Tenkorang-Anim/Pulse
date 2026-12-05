@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
+from .checks import CheckError, HostedChecks
 from .data import DURATION, FEATURES, HORIZON, WINDOW, SPLITS, Fault, GRAPHS, examples, features, simulate
 from .diagnostics import anomaly, rank
 from .model import unpack
@@ -87,7 +88,7 @@ def live_snapshot(path):
     return {"source": "sqlite", "services": summarize(read_probe_windows(path))}
 
 
-def handler(report, database, remote=None):
+def handler(report, database, remote=None, checks=None):
     models = unpack(report["model"])
     active_model = report["active_model"]
     if active_model not in {"health_heuristic", "logistic", "calibrated_logistic"}:
@@ -118,7 +119,8 @@ def handler(report, database, remote=None):
         def do_GET(self):
             url = urlsplit(self.path)
             assets = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-                      "/style.css": ("style.css", "text/css")}
+                      "/style.css": ("style.css", "text/css"), "/checks.js": ("checks.js", "text/javascript"),
+                      "/fonts/geist.woff2": ("fonts/geist.woff2", "font/woff2")}
             if url.path in assets:
                 filename, mime = assets[url.path]
                 self.send(200, (ASSETS / filename).read_bytes(), mime)
@@ -154,6 +156,10 @@ def handler(report, database, remote=None):
                 fault = Fault(service, pattern, severity) if service else None
                 threshold = public_report["forecast"][active_model]["threshold"]
                 self.respond(snapshot(seed, tick, models, active_model, fault, threshold))
+            elif url.path == "/api/checks":
+                self.hosted("list")
+            elif url.path == "/api/schedule":
+                self.hosted("schedule")
             elif url.path == "/api/live":
                 self.get_live()
             else:
@@ -177,8 +183,48 @@ def handler(report, database, remote=None):
                 except (TelemetryUnavailable, ValueError):
                     self.respond({"code": "storage_unavailable", "error": "The remote telemetry store is unavailable."}, 503)
 
+        def hosted(self, action):
+            if checks is None:
+                self.respond({"code": "not_configured", "error": "Hosted checks are not enabled for this deployment."}, 503)
+                return
+            if not checks.authorized(self.headers.get("Authorization"), scheduled=action == "schedule"):
+                self.respond({"code": "token_required", "error": "Enter a valid workspace token."}, 401)
+                return
+            try:
+                if action == "list":
+                    self.respond(checks.list())
+                elif action == "schedule":
+                    self.respond(checks.run_batch())
+                else:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 2048:
+                        raise CheckError("Invalid check request size.", 413)
+                    payload = json.loads(self.rfile.read(size))
+                    if not isinstance(payload, dict):
+                        raise CheckError("Expected a check request.")
+                    operation = payload.get("action")
+                    if operation == "add":
+                        self.respond({"id": checks.add(payload.get("name"), payload.get("url"))}, 201)
+                    elif operation == "run":
+                        self.respond({"sample": checks.check(payload.get("id"))})
+                    elif operation == "remove":
+                        checks.remove(payload.get("id"))
+                        self.respond({"removed": True})
+                    else:
+                        raise CheckError("Unknown check operation.")
+            except CheckError as error:
+                self.respond({"error": str(error)}, error.status)
+            except ValueError:
+                self.respond({"error": "Invalid check request."}, 400)
+            except TelemetryUnavailable:
+                self.respond({"code": "storage_unavailable", "error": "The workspace store is unavailable."}, 503)
+
         def do_POST(self):
-            if urlsplit(self.path).path != "/api/ingest":
+            path = urlsplit(self.path).path
+            if path in {"/api/checks", "/api/schedule"}:
+                self.hosted("schedule" if path == "/api/schedule" else "mutate")
+                return
+            if path != "/api/ingest":
                 self.respond({"error": "Route unavailable."}, 404)
                 return
             if remote is None:
@@ -218,7 +264,7 @@ def main():
     args = parser.parse_args()
     try:
         report = json.loads(args.report.read_text(encoding="utf-8"))
-        request_handler = handler(report, args.database, RedisTelemetry.from_environment())
+        request_handler = handler(report, args.database, RedisTelemetry.from_environment(), HostedChecks.from_environment())
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(f"Cannot load benchmark report ({error}). Run python3 -m pulsebench.pipeline.")
     try:

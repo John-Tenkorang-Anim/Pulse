@@ -134,30 +134,18 @@ def checked_snapshot(payload, allowed, now=None):
     return {"collector": collector, "revision": revision, "services": sanitized}
 
 
-class RedisTelemetry:
-    def __init__(self, url, token, viewers, writers, collectors):
+class RedisREST:
+    def __init__(self, url, token):
         self.url = url
         self.token = token
-        self.viewers = viewers
-        self.writers = writers
-        self.collectors = collectors
 
     @classmethod
     def from_environment(cls):
         url = os.getenv("UPSTASH_REDIS_REST_URL", "")
         token = os.getenv("UPSTASH_REDIS_REST_TOKEN", "")
-        viewers = os.getenv("PULSE_VIEW_TOKEN", "")
-        writers = os.getenv("PULSE_INGEST_TOKEN", "")
-        collectors = tuple(dict.fromkeys(value.strip() for value in
-                            os.getenv("PULSE_COLLECTORS", "primary").split(",") if value.strip()))
-        if not (urlsplit(url).scheme == "https" and token and viewers and writers and viewers != writers
-                and 1 <= len(collectors) <= 16 and all(COLLECTOR_ID.fullmatch(name) for name in collectors)):
-            return None
-        return cls(url, token, viewers, writers, collectors)
-
-    def authorized(self, header, write=False):
-        token = self.writers if write else self.viewers
-        return compare_digest((header or "").encode(), f"Bearer {token}".encode())
+        if urlsplit(url).scheme == "https" and token:
+            return cls(url, token)
+        return None
 
     def command(self, *args):
         request = Request(self.url, json.dumps(args).encode(), method="POST",
@@ -170,6 +158,30 @@ class RedisTelemetry:
             return value["result"]
         except (URLError, TimeoutError, ValueError, KeyError, OSError) as error:
             raise TelemetryUnavailable from error
+
+
+class RedisTelemetry(RedisREST):
+    def __init__(self, url, token, viewers, writers, collectors):
+        super().__init__(url, token)
+        self.viewers = viewers
+        self.writers = writers
+        self.collectors = collectors
+
+    @classmethod
+    def from_environment(cls):
+        redis = RedisREST.from_environment()
+        viewers = os.getenv("PULSE_VIEW_TOKEN", "")
+        writers = os.getenv("PULSE_INGEST_TOKEN", "")
+        collectors = tuple(dict.fromkeys(value.strip() for value in
+                            os.getenv("PULSE_COLLECTORS", "primary").split(",") if value.strip()))
+        if not (redis and viewers and writers and viewers != writers
+                and 1 <= len(collectors) <= 16 and all(COLLECTOR_ID.fullmatch(name) for name in collectors)):
+            return None
+        return cls(redis.url, redis.token, viewers, writers, collectors)
+
+    def authorized(self, header, write=False):
+        token = self.writers if write else self.viewers
+        return compare_digest((header or "").encode(), f"Bearer {token}".encode())
 
     def publish(self, payload):
         return self.command("EVAL", SAVE_WINDOW, 1, KEY_PREFIX + payload["collector"],

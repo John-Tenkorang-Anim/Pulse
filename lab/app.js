@@ -9,18 +9,19 @@ const names = {
   calibrated_logistic: "Calibrated logistic",
 };
 const views = {
+  checks: ["Cloud workspace", "Service monitor", "Watch the availability of your public HTTPS services."],
   replay: ["Simulation", "Incident replay", "Inject a fault and follow the evidence as it reaches upstream services."],
   models: ["Synthetic benchmark", "Forecast evaluation", "Inspect how the forecasters performed on held-out simulation data."],
   live: ["Checking source", "Service monitor", "Find failing endpoints and inspect the probes behind each status."],
 };
-const colors = {latency: "#235ccd", comparison: "#8966ab", outage: "#bb3243",
+const colors = {latency: "#5943d7", comparison: "#8966ab", outage: "#bb3243",
   grid: "#e1e6ed", text: "#576679"};
 const readFault = () => ({
   service: byId("fault-service").value,
   pattern: byId("fault-pattern").value,
   severity: byId("severity").value,
 });
-let view = "live";
+let view = "checks";
 let viewerToken = "";
 let liveData;
 let activeLiveService;
@@ -661,6 +662,8 @@ function updateTick() {
 for (const [id, labels] of Object.entries(views)) {
   byId(id).addEventListener("click", () => {
     if (id === view) return;
+    hostedWorkspace.stop();
+    request?.abort();
     view = id;
     selectedService = fault.service || undefined;
     stop();
@@ -676,7 +679,8 @@ for (const [id, labels] of Object.entries(views)) {
     byId("error").hidden = true;
     content.setAttribute("aria-busy", "true");
     content.replaceChildren(element("p", "Loading workspace…", "notice"));
-    load();
+    if (id === "checks") hostedWorkspace.start();
+    else load();
     if (id === "live") {
       liveData = undefined;
       pollLive();
@@ -747,5 +751,4 @@ byId("disconnect").addEventListener("click", () => {
   content.replaceChildren();
   load();
 });
-pollLive();
-load();
+hostedWorkspace.start();

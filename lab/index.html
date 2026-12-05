@@ -3,25 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f8fafc">
+<meta name="theme-color" content="#101521">
 <title>Pulse · Service Monitor</title>
 <link rel="stylesheet" href="/style.css">
+<script src="/checks.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="masthead">
-  <div class="brand"><span class="brand-mark" aria-hidden="true">∿</span>Pulse</div>
+  <div class="brand"><span class="brand-mark" aria-hidden="true">∿</span><span>Pulse</span></div>
   <nav aria-label="Workspace">
-    <button id="live" aria-current="page">Monitor</button>
-    <button id="replay">Fault Lab</button>
-    <button id="models">Benchmarks</button>
+    <button id="checks" aria-current="page"><span class="nav-glyph" aria-hidden="true">▥</span> Hosted checks</button>
+    <button id="live"><span class="nav-glyph" aria-hidden="true">⌘</span> Collectors</button>
+    <button id="replay"><span class="nav-glyph" aria-hidden="true">◇</span> Fault Lab</button>
+    <button id="models"><span class="nav-glyph" aria-hidden="true">≋</span> Benchmarks</button>
   </nav>
   <span class="source" id="context"><span class="dot"></span><span id="source-label">Checking source</span></span>
 </header>
 <main id="main" class="page">
   <section class="hero">
-    <div><h1 id="title">Service monitor</h1><p id="description">Find failing endpoints and inspect the probes behind each status.</p></div>
+    <div><h1 id="title">Service monitor</h1><p id="description">Watch the availability of your public HTTPS services.</p></div>
   </section>
   <form id="scenario" class="panel scenario" hidden>
     <div class="form-heading"><h2>Configure experiment</h2><p>Choose a fault or replay the original benchmark seed.</p></div>
@@ -67,7 +69,7 @@
       <button id="disconnect" class="secondary" type="button" hidden>Disconnect</button>
     </div>
   </section>
-  <div id="content" aria-busy="true"><p class="notice">Checking for probe data…</p></div>
+  <div id="content" aria-busy="true"><p class="notice">Opening workspace…</p></div>
 </main>
 </body>
 </html>
