@@ -1,8 +1,7 @@
 """Bind the public workbench to the checked-in synthetic benchmark report."""
 import json
-from pathlib import Path
+from .server import BUNDLED_REPORT, handler
+from .telemetry import RedisTelemetry
 
-from .server import handler
-
-REPORT_PATH = Path(__file__).resolve().parents[1] / "deploy" / "vercel" / "report.json"
-PublicWorkbenchHandler = handler(json.loads(REPORT_PATH.read_text(encoding="utf-8")), database=None)
+PublicWorkbenchHandler = handler(json.loads(BUNDLED_REPORT.read_text(encoding="utf-8")), database=None,
+                                 remote=RedisTelemetry.from_environment())

@@ -9,18 +9,27 @@ const names = {
   calibrated_logistic: "Calibrated logistic",
 };
 const views = {
-  replay: ["Fault Lab", "Simulation", "Incident replay", "Inject a fault and follow the evidence as it reaches upstream services."],
-  models: ["Model Lab", "Held-out evaluation", "Model performance", "Compare the alert policies and calibration used to choose the replay model."],
-  live: ["Live telemetry", "SQLite telemetry", "Service health", "Inspect recent TCP probes and rolling anomaly scores from your Pulse monitor."],
+  replay: ["Simulation", "Incident replay", "Inject a fault and follow the evidence as it reaches upstream services."],
+  models: ["Synthetic benchmark", "Forecast evaluation", "Inspect how the forecasters performed on held-out simulation data."],
+  live: ["Checking source", "Service monitor", "Find failing endpoints and inspect the probes behind each status."],
 };
-const colors = {latency: "#d3f46e", comparison: "#d9b5fe", outage: "#ff9692",
-  grid: "#414b40", text: "#c2ccbd"};
+const colors = {latency: "#235ccd", comparison: "#8966ab", outage: "#bb3243",
+  grid: "#e1e6ed", text: "#576679"};
 const readFault = () => ({
   service: byId("fault-service").value,
   pattern: byId("fault-pattern").value,
   severity: byId("severity").value,
 });
-let view = "replay";
+let view = "live";
+let viewerToken = "";
+let liveData;
+let activeLiveService;
+const liveStatus = (service) => service.stale ? "stale" : service.latency_spike ? "slow" : service.status.toLowerCase();
+const localTime = (time, seconds = true) => new Date(time).toLocaleTimeString([], {
+  hour: "numeric", minute: "2-digit", ...(seconds ? {second: "2-digit"} : {}),
+});
+const impactOrder = {down: 0, stale: 1, slow: 2, up: 3};
+const statusNames = {down: "Unreachable", stale: "Stale", slow: "Latency spike", up: "Reachable"};
 let seed = byId("seed").value;
 let fault = readFault();
 let signal = "latency";
@@ -92,11 +101,11 @@ function plot(canvas, spec) {
   ctx.scale(ratio, ratio);
   const left = 38;
   const bottom = height - 26;
-  const right = width - 12;
+  const right = width - 26;
   const top = 12;
   const x = (value) => left + value / spec.xMax * (right - left);
   const y = (value) => bottom - value / spec.yMax * (bottom - top);
-  ctx.font = "10px monospace";
+  ctx.font = "11px system-ui, sans-serif";
   for (let step = 0; step <= 4; step++) {
     const fraction = step / 4;
     const yy = y(fraction * spec.yMax);
@@ -182,11 +191,12 @@ function serviceView(service, data, isReplay) {
   const useRisk = isReplay && signal === "risk";
   const riskName = data.model === "health_heuristic" ? "Heuristic risk" : "Forecast risk";
   const metric = useRisk ? riskName.toLowerCase() : "latency";
-  const head = heading(`${service.name} / ${metric}`, useRisk
+  const head = heading(isReplay ? `${service.name} / ${metric}` : service.name, useRisk
     ? `${names[data.model]} · ${data.horizon}-tick horizon`
-    : isReplay ? "Probe latency observed so far" : "Latest persisted probe sequence");
+    : isReplay ? "Probe latency observed so far" : "TCP probe latency · newest observations on the right");
   const toolbar = element("div", undefined, "signal-tools");
-  toolbar.append(element("span", service.status, `badge ${service.status === "DOWN" ? "down" : ""}`));
+  const status = liveStatus(service);
+  toolbar.append(element("span", statusNames[status], `badge ${status}`));
   if (isReplay) {
     const selector = element("select");
     selector.setAttribute("aria-label", "Signal to chart");
@@ -198,7 +208,7 @@ function serviceView(service, data, isReplay) {
     selector.value = signal;
     selector.addEventListener("change", () => {
       signal = selector.value;
-      renderServices(data, true);
+      renderReplay(data);
       content.querySelector(".signal select").focus({preventScroll: true});
     });
     toolbar.append(selector);
@@ -222,12 +232,21 @@ function serviceView(service, data, isReplay) {
     : latest === null ? "Latest probe unreachable." : `Latest probe ${latest.toFixed(1)} milliseconds.`;
   panel.append(head, chart({
     xMax, yMax: useRisk ? 1 : Math.ceil(peak / scale) * scale,
-    xLabel: Math.round,
+    xLabel: isReplay ? Math.round
+      : (index) => service.timestamps[Math.round(index)]
+        ? localTime(service.timestamps[Math.round(index)], false)
+        : "",
     yLabel: useRisk ? (y) => `${Math.round(y * 100)}%` : Math.round,
     series, cursor: isReplay ? values.length - 1 : null,
     outages: service.series.flatMap((value, index) => value === null ? [index] : []),
   }, `${service.name} ${metric}. ${measurement}`), legend(legendItems));
-  if (service.observed_at) panel.append(element("p", `Last observed ${service.observed_at}`));
+  if (service.observed_at) {
+    panel.append(element("p",
+      `Latest probe ${localTime(service.observed_at)} · ${service.series.length} samples · ${percent(service.success_rate)} reachable in this window`));
+    panel.append(element("p", service.baseline_ms === null
+      ? "The latency baseline needs at least eight prior successful probes."
+      : `Recent latency baseline ${service.baseline_ms.toFixed(1)} ms (median)`));
+  }
   const terms = Object.entries(service.contributions || {}).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   if (terms.length) {
     const [feature, contribution] = terms[0];
@@ -317,14 +336,9 @@ function eventLog(data) {
   return panel;
 }
 
-function renderServices(data, isReplay) {
-  if (!data.services.length) {
-    content.replaceChildren(element("p", "Waiting for persisted probes.", "notice"));
-    return;
-  }
-  const services = [...data.services].sort((a, b) => isReplay
-    ? (b.risk ?? -1) - (a.risk ?? -1) || a.name.localeCompare(b.name)
-    : b.anomaly - a.anomaly || a.name.localeCompare(b.name));
+function renderReplay(data) {
+  const services = [...data.services].sort((a, b) =>
+    (b.risk ?? -1) - (a.risk ?? -1) || a.name.localeCompare(b.name));
   const selected = services.find((service) => service.name === selectedService) || services[0];
   selectedService = selected.name;
   const unavailable = services.filter((service) => service.status === "DOWN").length;
@@ -334,29 +348,82 @@ function renderServices(data, isReplay) {
     ["Services", services.length],
     ["Unreachable", unavailable, unavailable ? "Latest probes failed" : "All latest probes succeeded"],
     ["Peak anomaly", peak.toFixed(2)],
-    isReplay ? [data.model === "health_heuristic" ? "Highest heuristic risk" : "Highest forecast risk",
-      topRisk === null ? "—" : percent(topRisk), `${names[data.model]} · ${data.horizon} ticks`]
-      : ["Refresh interval", "5 s", "Read-only probe history"],
+    [data.model === "health_heuristic" ? "Highest heuristic risk" : "Highest forecast risk",
+      topRisk === null ? "—" : percent(topRisk), `${names[data.model]} · ${data.horizon} ticks`],
   ]);
-  const primary = serviceView(selected, data, isReplay);
-  const riskLabel = isReplay
-    ? (data.model === "health_heuristic" ? "Heuristic risk" : "Predicted risk")
-    : null;
+  const primary = serviceView(selected, data, true);
+  const riskLabel = data.model === "health_heuristic" ? "Heuristic risk" : "Predicted risk";
   const inventory = serviceTable(services, selected, riskLabel, (name) => {
     selectedService = name;
-    renderServices(data, isReplay);
+    renderReplay(data);
   });
-  if (isReplay) {
-    const split = element("div", undefined, "split");
-    split.append(primary, replayEvidence(data));
-    const lower = element("div", undefined, "split");
-    lower.append(inventory, eventLog(data));
-    content.replaceChildren(summary, split, lower);
-  } else {
-    const stack = element("div", undefined, "stack");
-    stack.append(primary, inventory);
-    content.replaceChildren(summary, stack);
+  const upper = element("div", undefined, "split");
+  upper.append(primary, replayEvidence(data));
+  const lower = element("div", undefined, "split");
+  lower.append(inventory, eventLog(data));
+  content.replaceChildren(summary, upper, lower);
+}
+
+function thresholdExplorer(report) {
+  const panel = element("section", undefined, "panel padded explorer");
+  const initialModel = selectedModel || report.active_model;
+  const form = element("form", undefined, "threshold-form");
+  const modelLabel = element("label", "Forecast model");
+  const model = element("select");
+  model.id = "policy-model";
+  modelLabel.htmlFor = model.id;
+  for (const [name, label] of Object.entries(names)) {
+    const option = element("option", label);
+    option.value = name;
+    model.append(option);
   }
+  model.value = initialModel;
+  const thresholdLabel = element("label", "Warning threshold");
+  const threshold = element("input");
+  threshold.id = "warning-threshold";
+  thresholdLabel.htmlFor = threshold.id;
+  threshold.type = "range";
+  threshold.min = 0;
+  threshold.max = 100;
+  threshold.value = Math.round(report.forecast[initialModel].threshold * 100);
+  const value = element("output");
+  value.htmlFor = threshold.id;
+  const showValue = () => { value.textContent = `${threshold.value}%`; };
+  showValue();
+  threshold.addEventListener("input", showValue);
+  thresholdLabel.append(value, threshold);
+  modelLabel.append(model);
+  const run = element("button", "Evaluate threshold", "primary");
+  form.append(modelLabel, thresholdLabel, run);
+  const result = element("div");
+  result.setAttribute("role", "status");
+  function showResult(policy) {
+    const missed = Math.round((1 - policy.recall) * policy.incidents);
+    result.replaceChildren(metrics([
+      ["Alerts", policy.alerts],
+      ["Missed outages", missed],
+      ["Precision", policy.alerts ? percent(policy.precision) : "—"],
+      ["False alerts / scenario", policy.false_alerts_per_scenario.toFixed(2)],
+    ]));
+  }
+  showResult(report.forecast[initialModel].policy);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    run.disabled = true;
+    const query = new URLSearchParams({model: model.value, threshold: Number(threshold.value) / 100});
+    result.textContent = "Evaluating on the policy cohort…";
+    try {
+      const response = await fetch(`/api/report?${query}`);
+      if (!response.ok) throw new Error("Could not evaluate this threshold.");
+      showResult(await response.json());
+    } catch (error) {
+      result.textContent = error.message;
+    } finally {
+      run.disabled = false;
+    }
+  });
+  panel.append(heading("Test an alert threshold", "Compare alert volume and missed outages on the policy cohort."), form, result);
+  return panel;
 }
 
 function renderReport(report) {
@@ -411,7 +478,113 @@ function renderReport(report) {
   ]));
   const split = element("div", undefined, "split");
   split.append(calibration, diagnostic);
-  content.replaceChildren(summary, split, performance);
+  content.replaceChildren(summary, thresholdExplorer(report), split, performance);
+}
+
+function renderLive(data) {
+  const query = byId("service-search").value.trim().toLowerCase();
+  const status = byId("status-filter").value;
+  const services = [...data.services].sort((a, b) =>
+    impactOrder[liveStatus(a)] - impactOrder[liveStatus(b)] || a.name.localeCompare(b.name));
+  const visible = services.filter((service) => {
+    const state = liveStatus(service);
+    return (status === "all" || status === state || (status === "attention" && state !== "up"))
+      && `${service.name} ${service.collector || ""}`.toLowerCase().includes(query);
+  });
+  const count = (state) => services.filter((service) => liveStatus(service) === state).length;
+  const summary = metrics([
+    ["Endpoints reporting", services.length],
+    ["Unreachable", count("down")],
+    ["Latency spikes", count("slow")],
+    ["Stale", count("stale"), "No probe in 60 seconds"],
+  ]);
+  const selected = visible.find((service) => service.id === activeLiveService) || visible[0];
+  const focused = document.activeElement?.dataset?.serviceId;
+  const inventory = element("section", undefined, "panel padded");
+  inventory.append(heading("Endpoints", `${visible.length} of ${services.length} shown`));
+  if (!selected) {
+    const waiting = data.collectors?.filter((collector) => !collector.received).map((collector) => collector.id);
+    inventory.append(element("p", services.length
+      ? "No endpoints match these filters."
+      : waiting?.length ? `Waiting for the first upload from ${waiting.join(", ")}.` : "Waiting for persisted TCP probes."));
+    content.replaceChildren(summary, inventory);
+    return;
+  }
+  activeLiveService = selected.id;
+  const tabs = new Map();
+  const rows = visible.map((service) => {
+    const state = liveStatus(service);
+    const button = element("button", service.name, "service-link");
+    button.type = "button";
+    button.dataset.serviceId = service.id;
+    tabs.set(service.id, button);
+    button.setAttribute("aria-pressed", String(service.id === selected.id));
+    button.addEventListener("click", () => {
+      activeLiveService = service.id;
+      renderLive(data);
+    });
+    const latest = service.series.at(-1);
+    return [button, element("span", statusNames[state], `badge ${state}`), service.collector || "Local",
+      latest === null ? "—" : `${latest.toFixed(1)} ms`, localTime(service.observed_at)];
+  });
+  const listing = table(["Endpoint", "State", "Collector", "Last latency", "Last probe"], rows);
+  listing.querySelectorAll("tbody tr")[visible.indexOf(selected)]?.classList.add("selected");
+  inventory.append(listing);
+  const evidence = element("section", undefined, "panel padded");
+  evidence.append(heading("State changes", "Changes observed in the selected endpoint’s recent probe window."));
+  if (selected.events.length) {
+    evidence.append(table(["Time", "Observation"], [...selected.events].reverse().slice(0, 8).map((event) =>
+      [localTime(event.at), event.kind === "outage" ? "Became unreachable" : "Recovered"])));
+  } else evidence.append(element("p", "No reachability changes in this window."));
+  const split = element("div", undefined, "split");
+  split.append(serviceView(selected, {}, false), evidence);
+  content.replaceChildren(summary, inventory, split);
+  if (focused) tabs.get(focused)?.focus({preventScroll: true});
+}
+
+function monitorSetup(code) {
+  const panel = element("section", undefined, "panel setup");
+  if (code === "token_required") {
+    panel.append(heading("Connect to this workspace", "Use the viewer token configured on this Pulse deployment."));
+    const form = element("form", undefined, "connect-form");
+    const label = element("label", "Viewer token");
+    label.htmlFor = "viewer-token";
+    const input = element("input");
+    input.id = "viewer-token";
+    input.type = "password";
+    input.required = true;
+    const submit = element("button", "Connect", "primary");
+    form.append(label, input, submit);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      viewerToken = input.value.trim();
+      load();
+    });
+    panel.append(form);
+  } else if (code === "not_configured") {
+    panel.append(heading("Connect a telemetry source", "Monitor your own endpoints by connecting a collector that records TCP probes."));
+    const link = element("a", "Set up remote monitoring", "help-link");
+    link.href = "https://github.com/John-Tenkorang-Anim/Pulse/blob/main/DEPLOYMENT.md";
+    const command = element("code", "python3 -m pulsebench.server --database pulse.db");
+    const help = element("p");
+    help.append(document.createTextNode("Already running the Java monitor? Open its database locally with "), command);
+    panel.append(link, help);
+  } else {
+    panel.append(heading("Telemetry unavailable", code === "database_unavailable"
+      ? "Start the Java monitor and check that --database points to its probe database."
+      : "Check the store settings for this deployment and try again."));
+    const retry = element("button", "Retry connection", "secondary");
+    retry.addEventListener("click", () => load());
+    panel.append(retry);
+  }
+  content.replaceChildren(panel);
+}
+
+function pollLive() {
+  clearInterval(liveRefresh);
+  liveRefresh = setInterval(() => {
+    if (view === "live" && liveData && !request) load();
+  }, 15_000);
 }
 
 async function load() {
@@ -426,31 +599,49 @@ async function load() {
   const endpoint = {replay: `replay?${query}`,
     models: "report", live: "live"}[current];
   try {
-    const response = await fetch(`/api/${endpoint}`, {signal: controller.signal});
+    const headers = current === "live" && viewerToken ? {Authorization: `Bearer ${viewerToken}`} : {};
+    const response = await fetch(`/api/${endpoint}`, {signal: controller.signal, headers});
     const data = await response.json();
     if (controller.signal.aborted) return;
     if (!response.ok) {
       byId("error").textContent = data.error;
       byId("error").hidden = false;
-      if (current === "live" && response.status === 503) {
-        const help = element("div", undefined, "notice");
-        help.append(element("h2", "Connect a Pulse database"),
-          element("p", "Start the workbench with the SQLite path configured in your Java monitor."),
-          element("pre", "python3 -m pulsebench.server --database pulse.db"));
-        content.replaceChildren(help);
+      if (current === "live") {
+        byId("source-label").textContent = data.code === "token_required" ? "Locked" : "Disconnected";
+        if (response.status === 401 || !liveData || data.code === "not_configured") {
+          if (response.status === 401) viewerToken = "";
+          liveData = undefined;
+          byId("monitor-controls").hidden = true;
+          monitorSetup(data.code);
+        } else {
+          byId("refresh-status").textContent = "Refresh failed · showing last received data";
+        }
         return;
       }
       throw new Error(data.error);
     }
     byId("error").hidden = true;
     if (current === "models") renderReport(data);
-    else renderServices(data, current === "replay");
+    else if (current === "replay") renderReplay(data);
+    else {
+      liveData = data;
+      byId("source-label").textContent = data.source === "remote" ? "Remote collectors" : "Local SQLite";
+      byId("monitor-controls").hidden = false;
+      byId("disconnect").hidden = data.source !== "remote";
+      byId("refresh-status").textContent = `Updated ${localTime(Date.now())}`;
+      renderLive(data);
+    }
   } catch (error) {
     if (controller.signal.aborted) return;
     byId("error").textContent = error.message;
     byId("error").hidden = false;
-    content.replaceChildren();
+    if (current === "live") {
+      byId("source-label").textContent = "Disconnected";
+      if (liveData) byId("refresh-status").textContent = "Refresh failed · showing last received data";
+      else monitorSetup("network_error");
+    } else content.replaceChildren();
   } finally {
+    if (request === controller) request = undefined;
     if (!controller.signal.aborted) content.setAttribute("aria-busy", "false");
   }
 }
@@ -471,24 +662,24 @@ for (const [id, labels] of Object.entries(views)) {
   byId(id).addEventListener("click", () => {
     if (id === view) return;
     view = id;
-    selectedService = undefined;
+    selectedService = fault.service || undefined;
     stop();
     clearInterval(liveRefresh);
     for (const key of Object.keys(views)) byId(key).removeAttribute("aria-current");
     byId(id).setAttribute("aria-current", "page");
-    ["breadcrumb", "source-label", "title", "description"].forEach((key, index) => {
+    ["source-label", "title", "description"].forEach((key, index) => {
       byId(key).textContent = labels[index];
     });
     byId("controls").hidden = id !== "replay";
     byId("scenario").hidden = id !== "replay";
+    byId("monitor-controls").hidden = true;
     byId("error").hidden = true;
     content.setAttribute("aria-busy", "true");
     content.replaceChildren(element("p", "Loading workspace…", "notice"));
     load();
     if (id === "live") {
-      liveRefresh = setInterval(() => {
-        if (!content.contains(document.activeElement)) load();
-      }, 5000);
+      liveData = undefined;
+      pollLive();
     }
   });
 }
@@ -542,4 +733,19 @@ byId("scenario").addEventListener("submit", (event) => {
   updateTick();
   play();
 });
+for (const control of ["service-search", "status-filter"]) {
+  byId(control).addEventListener("input", () => {
+    if (liveData) renderLive(liveData);
+  });
+}
+byId("refresh-live").addEventListener("click", () => load());
+byId("disconnect").addEventListener("click", () => {
+  viewerToken = "";
+  liveData = undefined;
+  activeLiveService = undefined;
+  byId("monitor-controls").hidden = true;
+  content.replaceChildren();
+  load();
+});
+pollLive();
 load();

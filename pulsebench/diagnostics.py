@@ -2,8 +2,12 @@
 from statistics import median
 
 
+def reference_latencies(series, tick):
+    return [value for value in series[max(0, tick - 16):tick] if value is not None]
+
+
 def anomaly(series, tick):
-    reference = [value for value in series[max(0, tick - 16):tick] if value is not None]
+    reference = reference_latencies(series, tick)
     if len(reference) < 8:
         return 0.0
     value = series[tick]

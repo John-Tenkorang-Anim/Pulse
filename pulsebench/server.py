@@ -1,8 +1,6 @@
 """Loopback workbench for simulated incidents and read-only Pulse SQLite telemetry."""
 import argparse
-from collections import defaultdict
-from contextlib import closing
-from datetime import datetime
+import errno
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -10,12 +8,15 @@ from pathlib import Path
 import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
-from .data import DURATION, FEATURES, HORIZON, WINDOW, SPLITS, Fault, GRAPHS, features, simulate
+from .data import DURATION, FEATURES, HORIZON, WINDOW, SPLITS, Fault, GRAPHS, examples, features, simulate
 from .diagnostics import anomaly, rank
 from .model import unpack
-from .pipeline import heuristic
+from .pipeline import alert_metrics, heuristic
+from .telemetry import MAX_BODY, RedisTelemetry, TelemetryUnavailable, checked_snapshot, read_probe_windows, summarize
 
-ASSETS = Path(__file__).resolve().parents[1] / "lab"
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "lab"
+BUNDLED_REPORT = ROOT / "deploy" / "vercel" / "report.json"
 
 
 @lru_cache(maxsize=32)
@@ -23,8 +24,7 @@ def replay(seed, fault=None):
     return simulate(seed, fault)
 
 
-def snapshot(seed, tick, models, active_model, fault=None, threshold=1.0):
-    scenario = replay(seed, fault)
+def risk_predictor(models, active_model):
     forecast, calibration = models
 
     def predict(values):
@@ -34,6 +34,13 @@ def snapshot(seed, tick, models, active_model, fault=None, threshold=1.0):
             return forecast.probability(values)
         return calibration.probability((forecast.logit(values),))
 
+    return predict
+
+
+def snapshot(seed, tick, models, active_model, fault=None, threshold=1.0):
+    scenario = replay(seed, fault)
+    forecast, _ = models
+    predict = risk_predictor(models, active_model)
     evidence = {}
     services = []
     events = []
@@ -77,40 +84,29 @@ def snapshot(seed, tick, models, active_model, fault=None, threshold=1.0):
 
 
 def live_snapshot(path):
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as connection:
-        connection.execute("PRAGMA query_only = ON")
-        rows = connection.execute("""
-            SELECT node_id, host, port, latency_ms, reachable, probed_at
-            FROM probe_results ORDER BY id DESC LIMIT 5000
-        """).fetchall()
-    groups = defaultdict(list)
-    for node, host, port, latency, reachable, timestamp in rows:
-        group = groups[(node, host, port)]
-        if len(group) < 48:
-            group.append((latency if reachable else None, timestamp))
-    services = []
-    for (node, host, port), samples in sorted(groups.items()):
-        series, timestamps = zip(*sorted(reversed(samples), key=lambda sample: datetime.fromisoformat(sample[1].replace("Z", "+00:00"))))
-        services.append({"name": f"{node} / {host}:{port}", "series": series,
-                         "status": "DOWN" if series[-1] is None else "UP",
-                         "anomaly": anomaly(series, len(series) - 1),
-                         "observed_at": timestamps[-1], "risk": None})
-    return {"services": services}
+    return {"source": "sqlite", "services": summarize(read_probe_windows(path))}
 
 
-def handler(report, database):
+def handler(report, database, remote=None):
     models = unpack(report["model"])
     active_model = report["active_model"]
     if active_model not in {"health_heuristic", "logistic", "calibrated_logistic"}:
         raise ValueError("unrecognized active model")
     public_report = {key: value for key, value in report.items() if key != "model"}
 
+    @lru_cache(maxsize=3)
+    def policy_scores(model):
+        predict = risk_predictor(models, model)
+        return [(scenario, [(service, tick, predict(values), label)
+                            for service, tick, values, label in examples(scenario)])
+                for scenario in map(simulate, SPLITS["policy"])]
+
     class WorkbenchHandler(BaseHTTPRequestHandler):
         def send(self, status, body, mime="application/json"):
             self.send_response(status)
             self.send_header("Content-Type", f"{mime}; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", "private, no-store" if urlsplit(self.path).path.startswith("/api/") else "no-cache")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'")
             self.end_headers()
@@ -127,7 +123,19 @@ def handler(report, database):
                 filename, mime = assets[url.path]
                 self.send(200, (ASSETS / filename).read_bytes(), mime)
             elif url.path == "/api/report":
-                self.respond(public_report)
+                query = parse_qs(url.query)
+                if "threshold" not in query:
+                    self.respond(public_report)
+                    return
+                try:
+                    threshold = float(query["threshold"][0])
+                    model = query.get("model", [active_model])[0]
+                    if not 0 <= threshold <= 1 or model not in public_report["forecast"]:
+                        raise ValueError
+                except ValueError:
+                    self.respond({"error": "Select a model and a threshold between 0 and 1."}, 400)
+                    return
+                self.respond(alert_metrics(policy_scores(model), threshold))
             elif url.path == "/api/replay":
                 query = parse_qs(url.query)
                 try:
@@ -146,31 +154,80 @@ def handler(report, database):
                 fault = Fault(service, pattern, severity) if service else None
                 threshold = public_report["forecast"][active_model]["threshold"]
                 self.respond(snapshot(seed, tick, models, active_model, fault, threshold))
-            elif url.path == "/api/live" and database:
-                try:
-                    self.respond(live_snapshot(database))
-                except sqlite3.Error:
-                    self.respond({"error": "Cannot read Pulse probe telemetry. Check the database path and schema."}, 503)
             elif url.path == "/api/live":
-                self.respond({"error": "Start the workbench with --database PATH to view live telemetry."}, 503)
+                self.get_live()
             else:
                 self.respond({"error": "Route unavailable."}, 404)
+
+        def get_live(self):
+            if database:
+                try:
+                    self.respond(live_snapshot(database))
+                except (sqlite3.Error, ValueError):
+                    self.respond({"code": "database_unavailable", "error": "Cannot read the configured Pulse probe database."}, 503)
+            elif remote is None:
+                self.respond({"code": "not_configured", "error": "This deployment has no telemetry source configured."}, 503)
+            elif not remote.authorized(self.headers.get("Authorization")):
+                message = ("The viewer token was rejected." if self.headers.get("Authorization")
+                           else "Enter the Pulse viewer token to open this workspace.")
+                self.respond({"code": "token_required", "error": message}, 401)
+            else:
+                try:
+                    self.respond(remote.read())
+                except (TelemetryUnavailable, ValueError):
+                    self.respond({"code": "storage_unavailable", "error": "The remote telemetry store is unavailable."}, 503)
+
+        def do_POST(self):
+            if urlsplit(self.path).path != "/api/ingest":
+                self.respond({"error": "Route unavailable."}, 404)
+                return
+            if remote is None:
+                self.respond({"error": "Remote ingestion is not configured."}, 503)
+                return
+            if not remote.authorized(self.headers.get("Authorization"), write=True):
+                self.respond({"error": "An ingest token is required."}, 401)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if not 0 < length <= MAX_BODY:
+                self.respond({"error": "Invalid snapshot size."}, 413)
+                return
+            try:
+                snapshot = checked_snapshot(json.loads(self.rfile.read(length)), remote.collectors)
+            except (ValueError, OverflowError):
+                self.respond({"error": "Invalid collector snapshot. Check collector ID, server time and probe fields."}, 400)
+                return
+            try:
+                accepted = remote.publish(snapshot)
+            except TelemetryUnavailable:
+                self.respond({"error": "The telemetry store is unavailable."}, 503)
+                return
+            self.respond({"accepted": accepted, "services": len(snapshot["services"])})
 
     return WorkbenchHandler
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--report", type=Path, default=Path("artifacts/report.json"))
+    generated_report = ROOT / "artifacts" / "report.json"
+    parser.add_argument("--report", type=Path, default=generated_report if generated_report.is_file() else BUNDLED_REPORT)
     parser.add_argument("--database", type=Path)
     parser.add_argument("--port", type=int, default=8090)
     args = parser.parse_args()
     try:
         report = json.loads(args.report.read_text(encoding="utf-8"))
-        request_handler = handler(report, args.database)
+        request_handler = handler(report, args.database, RedisTelemetry.from_environment())
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(f"Cannot load benchmark report ({error}). Run python3 -m pulsebench.pipeline.")
-    with ThreadingHTTPServer(("127.0.0.1", args.port), request_handler) as server:
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", args.port), request_handler)
+    except OSError as error:
+        if error.errno == errno.EADDRINUSE:
+            parser.exit(1, f"Pulse port {args.port} is already in use. Stop the older process or pass --port 0 to choose a free port.\n")
+        raise
+    with server:
         print(f"Pulse Workbench at http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()

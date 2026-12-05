@@ -26,3 +26,7 @@ __pycache__/
 *.pyc
 *.db-shm
 *.db-wal
+
+# Deployment credentials
+.env
+.env.*

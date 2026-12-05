@@ -73,7 +73,7 @@ class BenchmarkTests(unittest.TestCase):
             base = f"http://127.0.0.1:{server.server_port}"
             try:
                 with urlopen(base, timeout=2) as response:
-                    self.assertIn("Incident replay", response.read().decode())
+                    self.assertIn("Service monitor", response.read().decode())
                 for tick in (scenario.failure - 1, scenario.failure):
                     with urlopen(f"{base}/api/replay?seed={scenario.id}&tick={tick}", timeout=2) as response:
                         data = json.load(response)
@@ -98,6 +98,12 @@ class BenchmarkTests(unittest.TestCase):
                     urlopen(f"{base}/api/replay?service=unknown", timeout=2)
                 self.assertEqual(invalid_fault.exception.code, 400)
                 invalid_fault.exception.close()
+                threshold_results = []
+                for threshold in (0, 1):
+                    with urlopen(f"{base}/api/report?model=logistic&threshold={threshold}", timeout=2) as response:
+                        threshold_results.append(json.load(response))
+                self.assertGreater(threshold_results[0]["alerts"], threshold_results[1]["alerts"])
+                self.assertGreater(threshold_results[0]["recall"], threshold_results[1]["recall"])
                 with self.assertRaises(HTTPError) as error:
                     urlopen(f"{base}/api/replay?seed=0", timeout=2)
                 self.assertEqual(error.exception.code, 400)

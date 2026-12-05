@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#111111">
-<title>Pulse · Fault Lab</title>
+<meta name="theme-color" content="#f8fafc">
+<title>Pulse · Service Monitor</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
@@ -13,18 +13,17 @@
 <header class="masthead">
   <div class="brand"><span class="brand-mark" aria-hidden="true">∿</span>Pulse</div>
   <nav aria-label="Workspace">
-    <button id="replay" aria-current="page">Fault Lab</button>
-    <button id="models">Model Lab</button>
-    <button id="live">Live telemetry</button>
+    <button id="live" aria-current="page">Monitor</button>
+    <button id="replay">Fault Lab</button>
+    <button id="models">Benchmarks</button>
   </nav>
-  <span class="source" id="context"><span class="dot"></span><span id="source-label">Simulation</span></span>
+  <span class="source" id="context"><span class="dot"></span><span id="source-label">Checking source</span></span>
 </header>
 <main id="main" class="page">
   <section class="hero">
-    <div><h1 id="title">Incident replay</h1><p id="description">Inject a fault and follow the evidence as it reaches upstream services.</p></div>
-    <span id="breadcrumb" hidden>Fault Lab</span>
+    <div><h1 id="title">Service monitor</h1><p id="description">Find failing endpoints and inspect the probes behind each status.</p></div>
   </section>
-  <form id="scenario" class="panel scenario">
+  <form id="scenario" class="panel scenario" hidden>
     <div class="form-heading"><h2>Configure experiment</h2><p>Choose a fault or replay the original benchmark seed.</p></div>
     <label>Service
       <select id="fault-service">
@@ -48,7 +47,7 @@
     <button class="primary" type="submit">Run experiment <span aria-hidden="true">↗</span></button>
   </form>
   <p id="error" role="status" class="notice" hidden></p>
-  <section id="controls" class="panel timeline" aria-label="Replay timeline">
+  <section id="controls" class="panel timeline" aria-label="Replay timeline" hidden>
     <button id="play" class="secondary" type="button">▶ Play</button>
     <div class="scrubber">
       <div class="scrubber-label"><label for="tick">Experiment timeline</label><output for="tick" id="clock">Tick 26 of 63</output></div>
@@ -56,7 +55,19 @@
     </div>
     <button class="secondary" id="reset" type="button">Reset</button>
   </section>
-  <div id="content" aria-busy="true"><p class="notice">Loading experiment…</p></div>
+  <section id="monitor-controls" class="panel monitor-tools" aria-label="Monitor controls" hidden>
+    <label>Search endpoints <input id="service-search" type="search" placeholder="Host, port, or collector"></label>
+    <label>Status <select id="status-filter">
+      <option value="all">All endpoints</option><option value="attention">Needs attention</option>
+      <option value="down">Unreachable</option><option value="slow">Latency spike</option><option value="stale">Stale</option><option value="up">Reachable</option>
+    </select></label>
+    <div class="refresh-tools">
+      <output id="refresh-status"></output>
+      <button id="refresh-live" class="secondary" type="button">Refresh</button>
+      <button id="disconnect" class="secondary" type="button" hidden>Disconnect</button>
+    </div>
+  </section>
+  <div id="content" aria-busy="true"><p class="notice">Checking for probe data…</p></div>
 </main>
 </body>
 </html>

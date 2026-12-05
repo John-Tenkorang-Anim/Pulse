@@ -17,7 +17,7 @@ Open [Pulse Workbench](http://127.0.0.1:8090).
 
 - **Fault Lab** lets you inject a latency ramp or an abrupt outage into a selected service, or replay an unchanged benchmark seed. Inspect latency, point-in-time risk, anomaly rankings, and a timeline of threshold crossings, outages, and recoveries. Once the root service fails, compare the model’s warning time with the forecast horizon. Custom runs are experiments outside the published benchmark.
 - **Model Lab** compares alert policies and plots the reliability of each model's probabilities on held-out data.
-- **Live telemetry** reads the Java monitor's SQLite history and shows recent probe results and anomaly scores.
+- **Monitor** is the default workspace. Connect an authenticated remote collector for a hosted dashboard or read the Java monitor's SQLite history on loopback. Filter stale or unreachable endpoints and inspect probe history and state changes.
 
 The pipeline writes `artifacts/report.json` with the model, feature schema hash, thresholds and results. The optional `--dataset` flag writes the 400 labeled scenarios to `artifacts/scenarios.jsonl`. Training uses the Python standard library and runs locally.
 
@@ -45,13 +45,13 @@ java -jar pulse-server.jar config.txt
 
 The example monitors the daemon's web port at `localhost:8080`. Edit the endpoint list before monitoring your own services. Open the Java dashboard at [localhost:8080](http://localhost:8080) or subscribe to newline-delimited alert events with `nc localhost 9000`. The Java runtime includes peer coordination, a terminal dashboard, anomaly scoring, and SQLite persistence. See the [monitor deployment notes](DEPLOYMENT.md).
 
-Open the workbench's **Live telemetry** view by starting it with the same database path:
+Open **Monitor** by starting the workbench with the same database path:
 
 ```bash
 python3 -m pulsebench.server --database pulse.db
 ```
 
-Live telemetry refreshes every five seconds and reads the most recent persisted probes. Failure probabilities are served in Fault Lab, where the training distribution and evaluation horizon are defined.
+Monitor refreshes every 15 seconds. Use `--port 0` if another process is already listening on the default port. For a hosted workspace fed by collectors on monitoring hosts, follow the [remote deployment instructions](DEPLOYMENT.md#monitor-remote-services-from-the-hosted-workbench).
 
 ## Contribute
 

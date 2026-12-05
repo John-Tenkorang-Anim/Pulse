@@ -23,3 +23,24 @@ Import the Pulse repository into Vercel with the Root Directory set to the repos
 After deploying, open the deployment URL shown on the latest Ready deployment. The root page should load the dashboard. Confirm that `/api/report` and `/api/replay?seed=300&tick=18` return JSON. Live telemetry stays local to the monitor.
 
 Regenerate the bundled report with `python3 -m pulsebench.pipeline --output deploy/vercel` when benchmark inputs or the feature schema change. Commit the updated synthetic report with the code.
+
+## Monitor remote services from the hosted workbench
+
+Run the Java monitor on a server that can reach the endpoints you want to check. Configure its targets in `config.txt` and keep the monitor and collector running under your service manager. A collector reads the Java monitor's database in read-only mode and sends bounded snapshots over HTTPS.
+
+1. Provision an Upstash Redis database. In Vercel, set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from the database's REST credentials.
+2. Set distinct, randomly generated `PULSE_VIEW_TOKEN` and `PULSE_INGEST_TOKEN` values. Generate each with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Set `PULSE_COLLECTORS` to the comma-separated IDs you intend to use. The default ID is `primary`. Redeploy with these environment variables.
+3. Supply only `PULSE_INGEST_TOKEN` to the collector's service environment. On the monitoring host, run the collector with your deployment origin and the path from the monitor's `db_path`:
+
+   ```bash
+   python3 -m pulsebench.collector --database /var/lib/pulse/pulse.db \
+     --url https://your-project.vercel.app --id primary
+   ```
+
+   Add `--once` to verify a single upload. Use one collector process per configured ID.
+
+4. Open **Monitor** on the deployed workbench and enter the viewer token. Search for an endpoint, filter by reachability or freshness, and select a row to see its latency and state changes.
+
+The hosted workspace has one viewer credential and one ingest credential for the deployment. Redis stores the latest window of up to 48 probes per service, with up to 64 services per collector. Snapshots expire after 24 hours without an upload. A probe older than 60 seconds appears as stale, even if the collector can still upload. Fault Lab and Benchmarks remain available without a token and use synthetic inputs.
+
+For a loopback-only monitor, run `python3 -m pulsebench.server --database pulse.db`. If the default port is occupied, add `--port 0` and open the address printed at startup.
