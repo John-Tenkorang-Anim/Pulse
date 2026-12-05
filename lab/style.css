@@ -268,3 +268,14 @@ button.primary, .docs-link { font-size: 13px; font-weight: 620; min-height: 36px
   .page { padding: 22px 14px 40px }
   .start-panel { grid-template-columns: 1fr }
 }
+.setup-command {
+  margin: 8px 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.setup > .secondary { margin-top: 12px }

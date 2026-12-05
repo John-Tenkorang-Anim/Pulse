@@ -12,7 +12,7 @@ const views = {
   checks: ["Cloud workspace", "Service monitor", "Watch the availability of your public HTTPS services."],
   replay: ["Simulation", "Incident replay", "Inject a fault and follow the evidence as it reaches upstream services."],
   models: ["Synthetic benchmark", "Forecast evaluation", "Inspect how the forecasters performed on held-out simulation data."],
-  live: ["Checking source", "Service monitor", "Find failing endpoints and inspect the probes behind each status."],
+  live: ["Checking source", "Collectors", "Inspect TCP probes recorded by a Pulse agent."],
 };
 const colors = {latency: "#5943d7", comparison: "#8966ab", outage: "#bb3243",
   grid: "#e1e6ed", text: "#576679"};
@@ -24,6 +24,7 @@ const readFault = () => ({
 let view = "checks";
 let viewerToken = "";
 let liveData;
+let waitingForDatabase = false;
 let activeLiveService;
 const liveStatus = (service) => service.stale ? "stale" : service.latency_spike ? "slow" : service.status.toLowerCase();
 const localTime = (time, seconds = true) => new Date(time).toLocaleTimeString([], {
@@ -543,8 +544,15 @@ function renderLive(data) {
   if (focused) tabs.get(focused)?.focus({preventScroll: true});
 }
 
-function monitorSetup(code) {
+function monitorSetup(issue) {
+  const {code, error} = issue;
   const panel = element("section", undefined, "panel setup");
+  const hostedLink = () => {
+    const button = element("button", "Open Hosted Checks", "secondary");
+    button.type = "button";
+    button.addEventListener("click", () => byId("checks").click());
+    return button;
+  };
   if (code === "token_required") {
     panel.append(heading("Connect to this workspace", "Use the viewer token configured on this Pulse deployment."));
     const form = element("form", undefined, "connect-form");
@@ -562,18 +570,36 @@ function monitorSetup(code) {
       load();
     });
     panel.append(form);
+    if (error && error.includes("rejected")) panel.append(element("p", error, "inline-error"));
   } else if (code === "not_configured") {
     panel.append(heading("Connect a telemetry source", "Monitor your own endpoints by connecting a collector that records TCP probes."));
     const link = element("a", "Set up remote monitoring", "help-link");
     link.href = "https://github.com/John-Tenkorang-Anim/Pulse/blob/main/DEPLOYMENT.md";
-    const command = element("code", "python3 -m pulsebench.server --database pulse.db");
+    const command = element("code", "python3 -m pulsebench.server --config config.txt");
     const help = element("p");
     help.append(document.createTextNode("Already running the Java monitor? Open its database locally with "), command);
-    panel.append(link, help);
+    panel.append(link, help, hostedLink());
+  } else if (code?.startsWith("database_")) {
+    const headingText = {
+      database_missing: "Waiting for the local monitor",
+      database_uninitialized: "Waiting for Pulse probe tables",
+      database_busy: "Probe database is busy",
+      database_unavailable: "Check the local database path",
+    };
+    panel.append(heading(headingText[code], error));
+    const path = element("p");
+    path.append(document.createTextNode("Database: "), element("code", issue.database));
+    panel.append(path);
+    if (code === "database_missing" || code === "database_uninitialized") {
+      panel.append(element("p", "From the repository root, start the Java monitor in another terminal:"),
+        element("pre", issue.start_command, "setup-command"));
+    } else if (code === "database_unavailable") {
+      panel.append(element("p", "Launch the workbench with --config pointing to the Java monitor's configuration, or use --database to select its SQLite file."));
+    }
+    if (issue.retry) panel.append(element("p", "This page will pick up the probes automatically."));
+    panel.append(hostedLink());
   } else {
-    panel.append(heading("Telemetry unavailable", code === "database_unavailable"
-      ? "Start the Java monitor and check that --database points to its probe database."
-      : "Check the store settings for this deployment and try again."));
+    panel.append(heading("Telemetry unavailable", error || "Check the telemetry source and try again."));
     const retry = element("button", "Retry connection", "secondary");
     retry.addEventListener("click", () => load());
     panel.append(retry);
@@ -584,7 +610,7 @@ function monitorSetup(code) {
 function pollLive() {
   clearInterval(liveRefresh);
   liveRefresh = setInterval(() => {
-    if (view === "live" && liveData && !request) load();
+    if (view === "live" && (liveData || waitingForDatabase) && !request) load();
   }, 15_000);
 }
 
@@ -608,12 +634,15 @@ async function load() {
       byId("error").textContent = data.error;
       byId("error").hidden = false;
       if (current === "live") {
-        byId("source-label").textContent = data.code === "token_required" ? "Locked" : "Disconnected";
+        waitingForDatabase = data.retry === true;
+        byId("source-label").textContent = data.code === "token_required" ? "Locked"
+          : waitingForDatabase ? "Waiting for local probes" : "Disconnected";
         if (response.status === 401 || !liveData || data.code === "not_configured") {
           if (response.status === 401) viewerToken = "";
           liveData = undefined;
           byId("monitor-controls").hidden = true;
-          monitorSetup(data.code);
+          byId("error").hidden = true;
+          monitorSetup(data);
         } else {
           byId("refresh-status").textContent = "Refresh failed · showing last received data";
         }
@@ -625,6 +654,7 @@ async function load() {
     if (current === "models") renderReport(data);
     else if (current === "replay") renderReplay(data);
     else {
+      waitingForDatabase = false;
       liveData = data;
       byId("source-label").textContent = data.source === "remote" ? "Remote collectors" : "Local SQLite";
       byId("monitor-controls").hidden = false;
@@ -639,7 +669,10 @@ async function load() {
     if (current === "live") {
       byId("source-label").textContent = "Disconnected";
       if (liveData) byId("refresh-status").textContent = "Refresh failed · showing last received data";
-      else monitorSetup("network_error");
+      else {
+        byId("error").hidden = true;
+        monitorSetup({code: "network_error", error: error.message});
+      }
     } else content.replaceChildren();
   } finally {
     if (request === controller) request = undefined;
@@ -683,6 +716,7 @@ for (const [id, labels] of Object.entries(views)) {
     else load();
     if (id === "live") {
       liveData = undefined;
+      waitingForDatabase = false;
       pollLive();
     }
   });
@@ -751,4 +785,5 @@ byId("disconnect").addEventListener("click", () => {
   content.replaceChildren();
   load();
 });
-hostedWorkspace.start();
+if (location.hash === "#collectors") byId("live").click();
+else hostedWorkspace.start();

@@ -43,7 +43,7 @@ Run the Java monitor on a server that can reach the endpoints you want to check.
 
 The hosted workspace has one viewer credential and one ingest credential for the deployment. Redis stores the latest window of up to 48 probes per service, with up to 64 services per collector. Snapshots expire after 24 hours without an upload. A probe older than 60 seconds appears as stale, even if the collector can still upload. Fault Lab and Benchmarks remain available without a token and use synthetic inputs.
 
-For a loopback-only monitor, run `python3 -m pulsebench.server --database pulse.db`. If the default port is occupied, add `--port 0` and open the address printed at startup.
+For a loopback-only monitor, start the Java writer with `java -jar pulse-server.jar config.txt`. In another terminal in the same directory, run `python3 -m pulsebench.server --config config.txt --port 0` and open the printed Local Collectors URL. The workbench uses the Java config's `db_path` and waits for the writer to initialize it. Pass `--database PATH` when opening an existing file directly.
 
 ## Hosted HTTPS monitoring
 

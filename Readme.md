@@ -49,13 +49,13 @@ java -jar pulse-server.jar config.txt
 
 The example monitors the daemon's web port at `localhost:8080`. Edit the endpoint list before monitoring your own services. Open the Java dashboard at [localhost:8080](http://localhost:8080) or subscribe to newline-delimited alert events with `nc localhost 9000`. The Java runtime includes peer coordination, a terminal dashboard, anomaly scoring, and SQLite persistence. See the [monitor deployment notes](DEPLOYMENT.md).
 
-Open **Collectors** by starting the workbench with the same database path:
+With the Java monitor running, open **Collectors** from a second terminal in the same working directory. The workbench reads the monitor’s `db_path` directly from its config:
 
 ```bash
-python3 -m pulsebench.server --database pulse.db
+python3 -m pulsebench.server --config config.txt --port 0
 ```
 
-The collector view refreshes every 15 seconds. Use `--port 0` if another process is already listening on the default port. For a hosted workspace fed by collectors on monitoring hosts, follow the [remote deployment instructions](DEPLOYMENT.md#monitor-remote-services-from-the-hosted-workbench).
+Open the Local Collectors URL printed at startup. If the database has yet to be created, the page waits and refreshes automatically. Use `--database PATH` to open a database directly. For a hosted workspace fed by collectors on monitoring hosts, follow the [remote deployment instructions](DEPLOYMENT.md#monitor-remote-services-from-the-hosted-workbench).
 
 ## Contribute
 

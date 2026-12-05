@@ -5,6 +5,7 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+from shlex import join as shell_join
 import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
@@ -88,7 +89,19 @@ def live_snapshot(path):
     return {"source": "sqlite", "services": summarize(read_probe_windows(path))}
 
 
-def handler(report, database, remote=None, checks=None):
+def database_from_config(config):
+    # Java resolves relative SQLite paths from the process working directory.
+    value = None
+    for line in config.read_text(encoding="utf-8").splitlines():
+        key, separator, candidate = line.strip().partition("=")
+        if separator and key.strip() == "db_path" and candidate.strip():
+            value = candidate.strip()
+    if value is None:
+        raise ValueError(f"{config} has no db_path setting.")
+    return Path(value)
+
+
+def handler(report, database, remote=None, checks=None, monitor_config=None):
     models = unpack(report["model"])
     active_model = report["active_model"]
     if active_model not in {"health_heuristic", "logistic", "calibrated_logistic"}:
@@ -167,10 +180,28 @@ def handler(report, database, remote=None, checks=None):
 
         def get_live(self):
             if database:
+                def database_status(code, error, retry=False):
+                    self.respond({"code": code, "error": error, "database": str(database),
+                                  "retry": retry, "start_command": shell_join(
+                                      ["java", "-jar", "pulse-server.jar", str(monitor_config or "config.txt")])}, 503)
+
                 try:
-                    self.respond(live_snapshot(database))
-                except (sqlite3.Error, ValueError):
-                    self.respond({"code": "database_unavailable", "error": "Cannot read the configured Pulse probe database."}, 503)
+                    database.stat()
+                    snapshot_data = live_snapshot(database)
+                except FileNotFoundError:
+                    database_status("database_missing", "The local probe database has not been created at this path.", True)
+                except sqlite3.OperationalError as error:
+                    sqlite_code = getattr(error, "sqlite_errorcode", 0) & 255
+                    if sqlite_code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                        database_status("database_busy", "The probe database is temporarily busy.", True)
+                    elif str(error) == "no such table: probe_results":
+                        database_status("database_uninitialized", "This SQLite file has no Pulse probe table yet.", True)
+                    else:
+                        database_status("database_unavailable", "The configured file could not be read as a Pulse probe database.")
+                except (sqlite3.Error, OSError, ValueError):
+                    database_status("database_unavailable", "The configured file could not be read as a Pulse probe database.")
+                else:
+                    self.respond(snapshot_data)
             elif remote is None:
                 self.respond({"code": "not_configured", "error": "This deployment has no telemetry source configured."}, 503)
             elif not remote.authorized(self.headers.get("Authorization")):
@@ -259,12 +290,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     generated_report = ROOT / "artifacts" / "report.json"
     parser.add_argument("--report", type=Path, default=generated_report if generated_report.is_file() else BUNDLED_REPORT)
-    parser.add_argument("--database", type=Path)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--database", type=Path, help="SQLite probe database")
+    source.add_argument("--config", type=Path, help="Read db_path from the Java monitor configuration")
     parser.add_argument("--port", type=int, default=8090)
     args = parser.parse_args()
     try:
+        database = database_from_config(args.config) if args.config else args.database
+    except (OSError, ValueError) as error:
+        parser.error(f"Cannot read the monitor configuration: {error}")
+    try:
         report = json.loads(args.report.read_text(encoding="utf-8"))
-        request_handler = handler(report, args.database, RedisTelemetry.from_environment(), HostedChecks.from_environment())
+        request_handler = handler(report, database, RedisTelemetry.from_environment(),
+                                  HostedChecks.from_environment(), monitor_config=args.config)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(f"Cannot load benchmark report ({error}). Run python3 -m pulsebench.pipeline.")
     try:
@@ -274,7 +312,10 @@ def main():
             parser.exit(1, f"Pulse port {args.port} is already in use. Stop the older process or pass --port 0 to choose a free port.\n")
         raise
     with server:
-        print(f"Pulse Workbench at http://127.0.0.1:{server.server_port}", flush=True)
+        address = f"http://127.0.0.1:{server.server_port}"
+        print(f"Pulse Workbench at {address}", flush=True)
+        if database:
+            print(f"Local Collectors at {address}/#collectors · reading {database.absolute()}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

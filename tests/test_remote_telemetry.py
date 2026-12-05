@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
 import json
@@ -12,7 +13,7 @@ from urllib.request import Request, urlopen
 import unittest
 
 from pulsebench.collector import publish
-from pulsebench.server import handler
+from pulsebench.server import database_from_config, handler
 from pulsebench.telemetry import KEY_PREFIX, RedisTelemetry
 
 
@@ -36,6 +37,49 @@ class TestStore(RedisTelemetry):
 
 
 class RemoteTelemetryTests(unittest.TestCase):
+    def test_local_collector_recovers_after_database_initialization(self):
+        report = json.loads(Path("deploy/vercel/report.json").read_text())
+        with TemporaryDirectory() as directory:
+            database = Path(directory, "probe data.db")
+            config = Path(directory, "monitor config.txt")
+            config.write_text(f"# db_path=ignored.db\ndb_path = {database}\n")
+            self.assertEqual(database_from_config(config), database)
+            app = handler(report, database, monitor_config=config)
+            with ThreadingHTTPServer(("127.0.0.1", 0), app) as server:
+                thread = Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                url = f"http://127.0.0.1:{server.server_port}/api/live"
+                try:
+                    def expect_wait(code):
+                        with self.assertRaises(HTTPError) as result:
+                            urlopen(url, timeout=2)
+                        with result.exception as response:
+                            details = json.load(response)
+                            self.assertEqual(response.code, 503)
+                        self.assertEqual(details["code"], code)
+                        self.assertEqual(details["database"], str(database))
+                        self.assertTrue(details["retry"])
+                        self.assertIn("monitor config.txt", details["start_command"])
+
+                    expect_wait("database_missing")
+                    self.assertFalse(database.exists(), "The reader must not create a placeholder database.")
+                    with closing(sqlite3.connect(database)) as connection:
+                        expect_wait("database_uninitialized")
+                        connection.execute("""CREATE TABLE probe_results (
+                            id INTEGER PRIMARY KEY, node_id TEXT, host TEXT, port INTEGER,
+                            latency_ms INTEGER, reachable INTEGER, probed_at TEXT)""")
+                        now = datetime.now(timezone.utc).isoformat()
+                        connection.execute("INSERT INTO probe_results VALUES (1, ?, ?, ?, ?, ?, ?)",
+                                           ("test", "localhost", 443, 5, 1, now))
+                        connection.commit()
+                    with urlopen(url, timeout=2) as response:
+                        snapshot = json.load(response)
+                    self.assertEqual(snapshot["source"], "sqlite")
+                    self.assertEqual(snapshot["services"][0]["status"], "UP")
+                finally:
+                    server.shutdown()
+                    thread.join()
+
     def test_remote_flow_and_default_port_conflict_message(self):
         report_file = Path("deploy/vercel/report.json")
         store = TestStore()
