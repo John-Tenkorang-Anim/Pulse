@@ -15,7 +15,7 @@ python3 -m pulsebench.server
 
 Open [Pulse Workbench](http://127.0.0.1:8090).
 
-- **Fault Lab** replays held-out incidents with a scrubber, per-service latency charts, anomaly rankings, and the recorded root cause once a failure occurs.
+- **Fault Lab** lets you inject a latency ramp or an abrupt outage into a selected service, or replay an unchanged benchmark seed. Inspect latency, point-in-time risk, anomaly rankings, and a timeline of threshold crossings, outages, and recoveries. Once the root service fails, compare the model’s warning time with the forecast horizon. Custom runs are experiments outside the published benchmark.
 - **Model Lab** compares alert policies and plots the reliability of each model's probabilities on held-out data.
 - **Live telemetry** reads the Java monitor's SQLite history and shows recent probe results and anomaly scores.
 

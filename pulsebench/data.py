@@ -29,7 +29,14 @@ class Scenario:
     recovery: int
 
 
-def simulate(seed: int) -> Scenario:
+@dataclass(frozen=True)
+class Fault:
+    service: str
+    pattern: str
+    severity: int
+
+
+def simulate(seed: int, fault: Fault | None = None) -> Scenario:
     rng = Random(seed)
     graph = GRAPHS[int(seed >= SPLITS["test"].start)]
     root = rng.choice(tuple(graph)[1:]) if rng.random() < 0.75 else None
@@ -38,6 +45,12 @@ def simulate(seed: int) -> Scenario:
     recovery = failure + rng.randrange(5, 10)
     abrupt = rng.random() < 0.25
     transient = rng.randrange(10, 52)
+    if fault:
+        root = fault.service
+        abrupt = fault.pattern == "abrupt"
+        onset = 20
+        failure = onset + (1 if abrupt else 10)
+        recovery = failure + 6 + fault.severity // 10
 
     def distance(service):
         if service == root:
@@ -49,6 +62,8 @@ def simulate(seed: int) -> Scenario:
         hops = distance(service)
         baseline = rng.uniform(18, 90)
         amplitude = rng.uniform(28, 115)
+        if fault:
+            amplitude *= fault.severity / 50
         samples = []
         for tick in range(DURATION):
             latency = max(1, rng.gauss(baseline, 5))

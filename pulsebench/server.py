@@ -10,7 +10,7 @@ from pathlib import Path
 import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
-from .data import DURATION, FEATURES, HORIZON, WINDOW, SPLITS, features, simulate
+from .data import DURATION, FEATURES, HORIZON, WINDOW, SPLITS, Fault, GRAPHS, features, simulate
 from .diagnostics import anomaly, rank
 from .model import unpack
 from .pipeline import heuristic
@@ -18,40 +18,62 @@ from .pipeline import heuristic
 ASSETS = Path(__file__).resolve().parents[1] / "lab"
 
 
-@lru_cache(maxsize=16)
-def replay(seed):
-    return simulate(seed)
+@lru_cache(maxsize=32)
+def replay(seed, fault=None):
+    return simulate(seed, fault)
 
 
-def snapshot(seed, tick, models, active_model):
-    scenario = replay(seed)
+def snapshot(seed, tick, models, active_model, fault=None, threshold=1.0):
+    scenario = replay(seed, fault)
     forecast, calibration = models
+
+    def predict(values):
+        if active_model == "health_heuristic":
+            return heuristic(values)
+        if active_model == "logistic":
+            return forecast.probability(values)
+        return calibration.probability((forecast.logit(values),))
+
     evidence = {}
     services = []
+    events = []
     for name, series in scenario.telemetry.items():
         history = series[:tick + 1]
         evidence[name] = max(anomaly(series, t) for t in range(max(0, tick - 3), tick + 1))
-        risk = None
+        risk_history = [None] * len(history)
         contributions = {}
-        if tick >= WINDOW - 1 and series[tick] is not None:
-            values = features(history[-WINDOW:])
-            if active_model == "health_heuristic":
-                risk = heuristic(values)
-            elif active_model == "logistic":
-                risk = forecast.probability(values)
-            else:
-                risk = calibration.probability((forecast.logit(values),))
-            if active_model != "health_heuristic":
+        above_threshold = False
+        for index, latency in enumerate(history):
+            if index and (latency is None) != (history[index - 1] is None):
+                events.append({"tick": index, "service": name,
+                               "kind": "outage" if latency is None else "recovery"})
+            if index < WINDOW - 1 or latency is None:
+                above_threshold = False
+                continue
+            values = features(history[index - WINDOW + 1:index + 1])
+            risk = predict(values)
+            risk_history[index] = risk
+            if risk >= threshold and not above_threshold:
+                events.append({"tick": index, "service": name, "kind": "threshold", "risk": risk})
+            above_threshold = risk >= threshold
+            if index == tick and active_model != "health_heuristic":
                 contributions = dict(zip(FEATURES, forecast.terms(values)))
         services.append({"name": name, "status": "DOWN" if history[-1] is None else "UP",
-                         "series": history, "risk": risk, "anomaly": evidence[name],
-                         "contributions": contributions})
+                         "series": history, "risk": risk_history[-1], "risk_history": risk_history,
+                         "anomaly": evidence[name], "contributions": contributions})
+    truth = None
+    if scenario.root and tick >= scenario.failure:
+        root_history = next(service["risk_history"] for service in services
+                            if service["name"] == scenario.root)
+        warning_tick = next((index for index in range(scenario.failure - HORIZON, scenario.failure)
+                             if root_history[index] is not None and root_history[index] >= threshold), None)
+        truth = {"root": scenario.root, "onset": scenario.onset, "failure": scenario.failure,
+                 "lead_ticks": None if warning_tick is None else scenario.failure - warning_tick}
     return {"services": services, "dependencies": scenario.graph, "horizon": HORIZON,
             "ranking": rank(scenario.graph, evidence) if any(evidence.values()) else [],
-            "model": active_model,
-            "truth": ({"root": scenario.root, "onset": scenario.onset,
-                       "failure": scenario.failure} if tick >= scenario.failure and scenario.root
-                      else None)}
+            "model": active_model, "threshold": threshold, "injected": fault is not None,
+            "events": sorted(events, key=lambda event: -event["tick"]),
+            "truth": truth}
 
 
 def live_snapshot(path):
@@ -111,12 +133,19 @@ def handler(report, database):
                 try:
                     seed = int(query.get("seed", ["300"])[0])
                     tick = int(query.get("tick", ["7"])[0])
-                    if seed not in SPLITS["test"] or not 0 <= tick < DURATION:
+                    service = query.get("service", [None])[0]
+                    pattern = query.get("pattern", ["ramp"])[0]
+                    severity = int(query.get("severity", ["65"])[0])
+                    if (seed not in SPLITS["test"] or not 0 <= tick < DURATION
+                            or (service is not None and service not in GRAPHS[1])
+                            or pattern not in {"ramp", "abrupt"} or not 10 <= severity <= 100):
                         raise ValueError
                 except ValueError:
-                    self.respond({"error": "Expected a test seed from 300–399 and tick from 0–63."}, 400)
+                    self.respond({"error": "Invalid experiment. Check the seed, tick, target service, pattern, and severity."}, 400)
                     return
-                self.respond(snapshot(seed, tick, models, active_model))
+                fault = Fault(service, pattern, severity) if service else None
+                threshold = public_report["forecast"][active_model]["threshold"]
+                self.respond(snapshot(seed, tick, models, active_model, fault, threshold))
             elif url.path == "/api/live" and database:
                 try:
                     self.respond(live_snapshot(database))

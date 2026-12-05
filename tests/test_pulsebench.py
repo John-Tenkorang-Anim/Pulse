@@ -80,6 +80,24 @@ class BenchmarkTests(unittest.TestCase):
                     self.assertEqual(data["horizon"], HORIZON)
                     self.assertEqual(bool(data["truth"]), tick == scenario.failure)
                     self.assertTrue(all(len(service["series"]) == tick + 1 for service in data["services"]))
+                experiment = f"{base}/api/replay?seed=300&service=cache&severity=70"
+                frames = {}
+                for pattern, tick in (("ramp", 25), ("ramp", 35), ("abrupt", 25)):
+                    with urlopen(f"{experiment}&pattern={pattern}&tick={tick}", timeout=2) as response:
+                        frames[pattern, tick] = json.load(response)
+                before, after = frames["ramp", 25], frames["ramp", 35]
+                self.assertIsNone(before["truth"])
+                self.assertEqual(after["truth"]["root"], "cache")
+                self.assertIsNotNone(frames["abrupt", 25]["truth"])
+                self.assertTrue(all(event["tick"] <= 25 for event in before["events"]))
+                for early, late in zip(before["services"], after["services"]):
+                    self.assertEqual(early["risk_history"], late["risk_history"][:26])
+                    self.assertEqual(early["series"], late["series"][:26])
+                self.assertIn({"tick": 30, "service": "cache", "kind": "outage"}, after["events"])
+                with self.assertRaises(HTTPError) as invalid_fault:
+                    urlopen(f"{base}/api/replay?service=unknown", timeout=2)
+                self.assertEqual(invalid_fault.exception.code, 400)
+                invalid_fault.exception.close()
                 with self.assertRaises(HTTPError) as error:
                     urlopen(f"{base}/api/replay?seed=0", timeout=2)
                 self.assertEqual(error.exception.code, 400)

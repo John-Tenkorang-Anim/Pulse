@@ -9,16 +9,25 @@ const names = {
   calibrated_logistic: "Calibrated logistic",
 };
 const views = {
-  replay: ["Fault Lab", "Simulation", "Incident replay", "Follow a held-out incident and inspect the evidence as it arrives."],
+  replay: ["Fault Lab", "Simulation", "Incident replay", "Inject a fault and follow the evidence as it reaches upstream services."],
   models: ["Model Lab", "Held-out evaluation", "Model performance", "Compare the alert policies and calibration used to choose the replay model."],
   live: ["Live telemetry", "SQLite telemetry", "Service health", "Inspect recent TCP probes and rolling anomaly scores from your Pulse monitor."],
 };
-const colors = {latency: "#69ead9", comparison: "#ad9aff", outage: "#ff909e", grid: "#303b50", text: "#aab7cd"};
+const colors = {latency: "#d3f46e", comparison: "#d9b5fe", outage: "#ff9692",
+  grid: "#414b40", text: "#c2ccbd"};
+const readFault = () => ({
+  service: byId("fault-service").value,
+  pattern: byId("fault-pattern").value,
+  severity: byId("severity").value,
+});
 let view = "replay";
 let seed = byId("seed").value;
-let selectedService;
+let fault = readFault();
+let signal = "latency";
+let selectedService = fault.service || undefined;
 let selectedModel;
 let playback;
+let playbackGeneration = 0;
 let liveRefresh;
 let request;
 let currentChart;
@@ -102,6 +111,14 @@ function plot(canvas, spec) {
     ctx.textAlign = "center";
     ctx.fillText(spec.xLabel(fraction * spec.xMax), x(fraction * spec.xMax), bottom + 18);
   }
+  if (spec.cursor != null) {
+    ctx.strokeStyle = colors.text;
+    ctx.setLineDash([2, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x(spec.cursor), top);
+    ctx.lineTo(x(spec.cursor), bottom);
+    ctx.stroke();
+  }
   for (const series of spec.series) {
     ctx.lineWidth = series.dashed ? 1 : 2;
     ctx.strokeStyle = series.color;
@@ -159,24 +176,57 @@ function legend(entries) {
 
 window.addEventListener("resize", () => currentChart?.());
 
-function serviceView(service, isReplay) {
-  const panel = element("section", undefined, "panel padded");
+function serviceView(service, data, isReplay) {
+  const panel = element("section", undefined, "panel padded signal");
   const latest = service.series.at(-1);
-  const head = heading(`${service.name} latency`, isReplay ? "Observed TCP latency by replay tick" : "Latest persisted probe sequence");
-  head.append(element("span", service.status, `badge ${service.status === "DOWN" ? "down" : ""}`));
-  const observed = service.series.filter((value) => value !== null);
+  const useRisk = isReplay && signal === "risk";
+  const riskName = data.model === "health_heuristic" ? "Heuristic risk" : "Forecast risk";
+  const metric = useRisk ? riskName.toLowerCase() : "latency";
+  const head = heading(`${service.name} / ${metric}`, useRisk
+    ? `${names[data.model]} · ${data.horizon}-tick horizon`
+    : isReplay ? "Probe latency observed so far" : "Latest persisted probe sequence");
+  const toolbar = element("div", undefined, "signal-tools");
+  toolbar.append(element("span", service.status, `badge ${service.status === "DOWN" ? "down" : ""}`));
+  if (isReplay) {
+    const selector = element("select");
+    selector.setAttribute("aria-label", "Signal to chart");
+    for (const [value, label] of [["latency", "Latency"], ["risk", riskName]]) {
+      const option = element("option", label);
+      option.value = value;
+      selector.append(option);
+    }
+    selector.value = signal;
+    selector.addEventListener("change", () => {
+      signal = selector.value;
+      renderServices(data, true);
+      content.querySelector(".signal select").focus({preventScroll: true});
+    });
+    toolbar.append(selector);
+  }
+  head.append(toolbar);
+  const values = useRisk ? service.risk_history : service.series;
+  const observed = values.filter((value) => value !== null);
   const peak = Math.max(1, ...observed);
   const scale = peak > 100 ? 50 : peak > 20 ? 10 : 5;
+  const xMax = isReplay ? Number(tickInput.max) : Math.max(1, service.series.length - 1);
+  const series = [{color: colors.latency, points: values.map((value, index) => [index, value]),
+    markers: observed.length < 3}];
+  const legendItems = [[useRisk ? riskName : "Latency (ms)", colors.latency],
+    ["Unreachable probe", colors.outage]];
+  if (useRisk) {
+    series.unshift({color: colors.comparison, dashed: true, points: [[0, data.threshold], [xMax, data.threshold]]});
+    legendItems.push([`Benchmark threshold (${percent(data.threshold)})`, colors.comparison]);
+  }
+  const measurement = useRisk
+    ? (service.risk === null ? "No forecast at this tick." : `Current risk ${percent(service.risk)}.`)
+    : latest === null ? "Latest probe unreachable." : `Latest probe ${latest.toFixed(1)} milliseconds.`;
   panel.append(head, chart({
-    xMax: isReplay ? Number(tickInput.max) : Math.max(1, service.series.length - 1),
-    yMax: Math.ceil(peak / scale) * scale,
-    xLabel: (x) => Math.round(x),
-    yLabel: (y) => Math.round(y),
-    series: [{color: colors.latency, points: service.series.map((value, index) => [index, value]),
-      markers: observed.length < 3}],
+    xMax, yMax: useRisk ? 1 : Math.ceil(peak / scale) * scale,
+    xLabel: Math.round,
+    yLabel: useRisk ? (y) => `${Math.round(y * 100)}%` : Math.round,
+    series, cursor: isReplay ? values.length - 1 : null,
     outages: service.series.flatMap((value, index) => value === null ? [index] : []),
-  }, `${service.name} latency. ${latest === null ? "Latest probe unreachable." : `Latest probe ${latest.toFixed(1)} milliseconds.`}`),
-  legend([["Latency (ms)", colors.latency], ["Unreachable probe", colors.outage]]));
+  }, `${service.name} ${metric}. ${measurement}`), legend(legendItems));
   if (service.observed_at) panel.append(element("p", `Last observed ${service.observed_at}`));
   const terms = Object.entries(service.contributions || {}).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   if (terms.length) {
@@ -225,12 +275,45 @@ function replayEvidence(data) {
     }
     panel.append(list);
   } else panel.append(element("p", "No anomaly evidence at this tick."));
-  if (data.truth) panel.append(element("div", `Recorded cause: ${data.truth.root} · onset ${data.truth.onset} · failure ${data.truth.failure}`, "truth"));
-  panel.append(element("h3", "Service dependencies", "mini-heading"));
-  for (const [caller, dependencies] of Object.entries(data.dependencies)) {
-    if (dependencies.length) panel.append(element("div", `${caller} → ${dependencies.join(", ")}`, "dependencies"));
+  if (data.truth) {
+    const truth = element("div", undefined, "truth");
+    truth.append(element("strong", `${data.truth.root} failed at tick ${data.truth.failure}`));
+    truth.append(element("div", data.truth.lead_ticks === null
+      ? `No warning in the ${data.horizon}-tick forecast window`
+      : `Forecast crossed threshold ${data.truth.lead_ticks} ticks before failure`));
+    panel.append(truth);
   }
+  panel.append(element("h3", "Service dependencies", "mini-heading"));
+  const topology = element("div", undefined, "dependencies");
+  for (const [caller, dependencies] of Object.entries(data.dependencies)) {
+    for (const dependency of dependencies) topology.append(element("span", `${caller} → ${dependency}`));
+  }
+  panel.append(topology);
   if (data.ranking.length) panel.append(element("p", `Dependency walk · ${data.ranking.slice(0, 3).join(" → ")}`));
+  return panel;
+}
+
+function eventLog(data) {
+  const panel = element("section", undefined, "panel padded");
+  panel.append(heading("Event stream", "Jump to an observation or a forecast threshold crossing."));
+  const labels = {outage: "Probe failed", recovery: "Probe recovered", threshold: "Risk crossed threshold"};
+  const list = element("ol", undefined, "events");
+  for (const event of data.events.slice(0, 8)) {
+    const item = element("li");
+    const time = element("button", `T+${String(event.tick).padStart(2, "0")}`, "secondary");
+    time.type = "button";
+    time.addEventListener("click", () => {
+      stop();
+      selectedService = event.service;
+      tickInput.value = event.tick;
+      tickInput.focus({preventScroll: true});
+      updateTick();
+    });
+    item.append(time, element("strong", event.service), element("span", labels[event.kind]),
+      element("span", event.risk === undefined ? "" : percent(event.risk)));
+    list.append(item);
+  }
+  panel.append(data.events.length ? list : element("p", "No events observed yet. Play or scrub forward."));
   return panel;
 }
 
@@ -255,7 +338,7 @@ function renderServices(data, isReplay) {
       topRisk === null ? "—" : percent(topRisk), `${names[data.model]} · ${data.horizon} ticks`]
       : ["Refresh interval", "5 s", "Read-only probe history"],
   ]);
-  const primary = serviceView(selected, isReplay);
+  const primary = serviceView(selected, data, isReplay);
   const riskLabel = isReplay
     ? (data.model === "health_heuristic" ? "Heuristic risk" : "Predicted risk")
     : null;
@@ -266,7 +349,9 @@ function renderServices(data, isReplay) {
   if (isReplay) {
     const split = element("div", undefined, "split");
     split.append(primary, replayEvidence(data));
-    content.replaceChildren(summary, split, inventory);
+    const lower = element("div", undefined, "split");
+    lower.append(inventory, eventLog(data));
+    content.replaceChildren(summary, split, lower);
   } else {
     const stack = element("div", undefined, "stack");
     stack.append(primary, inventory);
@@ -292,7 +377,7 @@ function renderReport(report) {
   });
   performance.append(heading("Forecast comparison", `${report.horizon_ticks}-tick horizon · Budget of ${report.false_alert_budget} false alerts per scenario`),
     table(["Model", "Precision", "Recall", "False alerts / scenario", "Lead (ticks)", "Brier", "ECE"], rows));
-  const calibration = element("section", undefined, "panel padded");
+  const calibration = element("section", undefined, "panel padded signal");
   const head = heading("Reliability diagram", "Observed failure frequency vs. predicted probability");
   const select = element("select");
   select.setAttribute("aria-label", "Model for reliability diagram");
@@ -334,7 +419,11 @@ async function load() {
   const controller = new AbortController();
   request = controller;
   const current = view;
-  const endpoint = {replay: `replay?seed=${encodeURIComponent(seed)}&tick=${tickInput.value}`,
+  const query = new URLSearchParams({seed, tick: tickInput.value});
+  if (fault.service) {
+    for (const [key, value] of Object.entries(fault)) query.set(key, value);
+  }
+  const endpoint = {replay: `replay?${query}`,
     models: "report", live: "live"}[current];
   try {
     const response = await fetch(`/api/${endpoint}`, {signal: controller.signal});
@@ -367,14 +456,15 @@ async function load() {
 }
 
 function stop() {
-  clearInterval(playback);
+  clearTimeout(playback);
   playback = undefined;
+  playbackGeneration++;
   byId("play").textContent = "▶ Play";
 }
 
 function updateTick() {
   byId("clock").textContent = `Tick ${tickInput.value} of ${tickInput.max}`;
-  load();
+  return load();
 }
 
 for (const [id, labels] of Object.entries(views)) {
@@ -403,18 +493,26 @@ for (const [id, labels] of Object.entries(views)) {
   });
 }
 
+function play() {
+  const generation = ++playbackGeneration;
+  byId("play").textContent = "Ⅱ Pause";
+  const next = async () => {
+    tickInput.stepUp();
+    await updateTick();
+    if (generation !== playbackGeneration) return;
+    if (tickInput.value === tickInput.max) stop();
+    else playback = setTimeout(next, 450);
+  };
+  playback = setTimeout(next, 450);
+}
+
 byId("play").addEventListener("click", () => {
   if (playback) return stop();
   if (tickInput.value === tickInput.max) {
     tickInput.value = tickInput.min;
     updateTick();
   }
-  byId("play").textContent = "Ⅱ Pause";
-  playback = setInterval(() => {
-    tickInput.stepUp();
-    updateTick();
-    if (tickInput.value === tickInput.max) stop();
-  }, 650);
+  play();
 });
 byId("reset").addEventListener("click", () => {
   stop();
@@ -425,12 +523,23 @@ tickInput.addEventListener("input", () => {
   stop();
   updateTick();
 });
+byId("severity").addEventListener("input", () => {
+  byId("severity-value").textContent = byId("severity").value;
+});
+byId("fault-service").addEventListener("change", () => {
+  const benchmark = !byId("fault-service").value;
+  byId("fault-pattern").disabled = benchmark;
+  byId("severity").disabled = benchmark;
+});
 byId("scenario").addEventListener("submit", (event) => {
   event.preventDefault();
   stop();
   selectedService = undefined;
   seed = byId("seed").value;
-  tickInput.value = tickInput.defaultValue;
+  fault = readFault();
+  selectedService = fault.service || undefined;
+  tickInput.value = tickInput.min;
   updateTick();
+  play();
 });
 load();
