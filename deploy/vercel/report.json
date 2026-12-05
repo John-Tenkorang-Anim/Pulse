@@ -1,0 +1,288 @@
+{
+  "version": "0.1",
+  "horizon_ticks": 5,
+  "false_alert_budget": 0.35,
+  "splits": {
+    "train": [
+      0,
+      179
+    ],
+    "calibration": [
+      180,
+      239
+    ],
+    "policy": [
+      240,
+      299
+    ],
+    "test": [
+      300,
+      399
+    ]
+  },
+  "promotion_gate_passed": true,
+  "candidate": "logistic",
+  "active_model": "logistic",
+  "forecast": {
+    "health_heuristic": {
+      "threshold": 1.0,
+      "policy": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "false_alerts_per_scenario": 0.0,
+        "median_lead_ticks": null,
+        "alerts": 0,
+        "incidents": 108
+      },
+      "policy_brier": 0.04182708994008586,
+      "test": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "false_alerts_per_scenario": 0.0,
+        "median_lead_ticks": null,
+        "alerts": 0,
+        "incidents": 227
+      },
+      "calibration": {
+        "brier": 0.05127112412431256,
+        "ece": 0.05242775121789754,
+        "reliability": [
+          {
+            "count": 15400,
+            "confidence": 0.06465724057875821,
+            "frequency": 0.035454545454545454
+          },
+          {
+            "count": 7965,
+            "confidence": 0.12238927991356975,
+            "frequency": 0.07256748273697426
+          },
+          {
+            "count": 425,
+            "confidence": 0.2511847877078219,
+            "frequency": 0.02588235294117647
+          },
+          {
+            "count": 432,
+            "confidence": 0.3495110770843414,
+            "frequency": 0
+          },
+          {
+            "count": 333,
+            "confidence": 0.44441515916694635,
+            "frequency": 0
+          },
+          {
+            "count": 96,
+            "confidence": 0.532414664261248,
+            "frequency": 0
+          }
+        ]
+      }
+    },
+    "logistic": {
+      "threshold": 0.53,
+      "policy": {
+        "precision": 0.6842105263157895,
+        "recall": 0.3611111111111111,
+        "false_alerts_per_scenario": 0.3,
+        "median_lead_ticks": 2,
+        "alerts": 57,
+        "incidents": 108
+      },
+      "policy_brier": 0.02683924705462896,
+      "test": {
+        "precision": 0.7227722772277227,
+        "recall": 0.32158590308370044,
+        "false_alerts_per_scenario": 0.28,
+        "median_lead_ticks": 3,
+        "alerts": 101,
+        "incidents": 227
+      },
+      "calibration": {
+        "brier": 0.0339320516247028,
+        "ece": 0.007804914684931235,
+        "reliability": [
+          {
+            "count": 22827,
+            "confidence": 0.028255739360413173,
+            "frequency": 0.023743812152275813
+          },
+          {
+            "count": 878,
+            "confidence": 0.14261363485180106,
+            "frequency": 0.19020501138952164
+          },
+          {
+            "count": 387,
+            "confidence": 0.24456279114034957,
+            "frequency": 0.22997416020671835
+          },
+          {
+            "count": 191,
+            "confidence": 0.34318983515854734,
+            "frequency": 0.32460732984293195
+          },
+          {
+            "count": 102,
+            "confidence": 0.4504825611393017,
+            "frequency": 0.49019607843137253
+          },
+          {
+            "count": 84,
+            "confidence": 0.5525462596096252,
+            "frequency": 0.6547619047619048
+          },
+          {
+            "count": 50,
+            "confidence": 0.6430477426179769,
+            "frequency": 0.84
+          },
+          {
+            "count": 38,
+            "confidence": 0.7535502566490002,
+            "frequency": 0.9736842105263158
+          },
+          {
+            "count": 62,
+            "confidence": 0.8567958813915517,
+            "frequency": 0.967741935483871
+          },
+          {
+            "count": 32,
+            "confidence": 0.9469796623554314,
+            "frequency": 0.96875
+          }
+        ]
+      }
+    },
+    "calibrated_logistic": {
+      "threshold": 0.5,
+      "policy": {
+        "precision": 0.6964285714285714,
+        "recall": 0.3611111111111111,
+        "false_alerts_per_scenario": 0.2833333333333333,
+        "median_lead_ticks": 2,
+        "alerts": 56,
+        "incidents": 108
+      },
+      "policy_brier": 0.02691359522252612,
+      "test": {
+        "precision": 0.73,
+        "recall": 0.32158590308370044,
+        "false_alerts_per_scenario": 0.27,
+        "median_lead_ticks": 2,
+        "alerts": 100,
+        "incidents": 227
+      },
+      "calibration": {
+        "brier": 0.03408285649919336,
+        "ece": 0.0095879517523672,
+        "reliability": [
+          {
+            "count": 22841,
+            "confidence": 0.030006164747375413,
+            "frequency": 0.023860601549844578
+          },
+          {
+            "count": 904,
+            "confidence": 0.1421776898285209,
+            "frequency": 0.1913716814159292
+          },
+          {
+            "count": 393,
+            "confidence": 0.24320150858719689,
+            "frequency": 0.23918575063613232
+          },
+          {
+            "count": 174,
+            "confidence": 0.34126484684521463,
+            "frequency": 0.3505747126436782
+          },
+          {
+            "count": 97,
+            "confidence": 0.4475439788451097,
+            "frequency": 0.5257731958762887
+          },
+          {
+            "count": 85,
+            "confidence": 0.5443256348691594,
+            "frequency": 0.7058823529411765
+          },
+          {
+            "count": 36,
+            "confidence": 0.6452260200436686,
+            "frequency": 0.9444444444444444
+          },
+          {
+            "count": 44,
+            "confidence": 0.7503320803015889,
+            "frequency": 0.9772727272727273
+          },
+          {
+            "count": 52,
+            "confidence": 0.8497429947808577,
+            "frequency": 0.9423076923076923
+          },
+          {
+            "count": 25,
+            "confidence": 0.9431543748246134,
+            "frequency": 1
+          }
+        ]
+      }
+    }
+  },
+  "anomaly": {
+    "event_f1": 0.6166666666666667,
+    "median_delay_ticks": 4.5,
+    "tp": 74,
+    "fp": 92,
+    "fn": 0
+  },
+  "rca": {
+    "raw_top1": 0.972972972972973,
+    "walk_top1": 0.7702702702702703,
+    "walk_top3": 0.972972972972973,
+    "incidents": 74
+  },
+  "model": {
+    "feature_hash": "ae80731c7160032cea5f9702c40d523581fc9c4fe0cfda10ca9922b29099abbe",
+    "forecaster": {
+      "centers": [
+        56.86950274776357,
+        0.5168665379127091,
+        7.139372908553176,
+        0.02508783118510562,
+        57.6668872206626
+      ],
+      "scales": [
+        21.919084925285492,
+        10.912469906051298,
+        4.787663620793002,
+        0.11701482151326703,
+        24.53876831719974
+      ],
+      "weights": [
+        0.047654474697998224,
+        0.777660302696343,
+        0.0812511581469162,
+        -0.11683947501148506,
+        0.48676208762844436
+      ],
+      "bias": -3.5239039775787515
+    },
+    "calibrator": {
+      "centers": [
+        -3.5308818923894663
+      ],
+      "scales": [
+        1.0736565003937237
+      ],
+      "weights": [
+        1.0124380552856107
+      ],
+      "bias": -3.460100735202879
+    }
+  }
+}

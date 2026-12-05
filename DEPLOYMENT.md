@@ -15,3 +15,11 @@ The image starts with `config.example.txt` installed as `/app/config.txt`. For c
 ## Python workbench
 
 Run the benchmark and workbench from the repository root. To inspect container telemetry, point `--database` at the mounted SQLite database on the host. The workbench reads recent probe rows and opens SQLite in read-only mode. Serve the workbench through an authenticated reverse proxy if it must be accessible remotely.
+
+## Public demo on Vercel
+
+Import the Pulse repository into Vercel with the Root Directory set to the repository root. The checked-in `vercel.json` serves `lab/` and discovers the Python functions in `api/`. The functions load the bundled synthetic report, so the build needs no training step or environment variables.
+
+After deploying, open the deployment URL shown on the latest Ready deployment. The root page should load the dashboard. Confirm that `/api/report` and `/api/replay?seed=300&tick=18` return JSON. Live telemetry stays local to the monitor.
+
+Regenerate the bundled report with `python3 -m pulsebench.pipeline --output deploy/vercel` when benchmark inputs or the feature schema change. Commit the updated synthetic report with the code.
