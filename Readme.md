@@ -13,7 +13,11 @@ python3 -m pulsebench.pipeline --dataset
 python3 -m pulsebench.server
 ```
 
-Open [Pulse Workbench](http://127.0.0.1:8090). Choose a scenario and press **Play**, or scrub the timeline to inspect a specific tick. Fault Lab displays the observations available at that tick and reveals the recorded root cause once the failure occurs. Model Lab shows held-out metrics and the model selected for replay.
+Open [Pulse Workbench](http://127.0.0.1:8090).
+
+- **Fault Lab** replays held-out incidents with a scrubber, per-service latency charts, anomaly rankings, and the recorded root cause once a failure occurs.
+- **Model Lab** compares alert policies and plots the reliability of each model's probabilities on held-out data.
+- **Live telemetry** reads the Java monitor's SQLite history and shows recent probe results and anomaly scores.
 
 The pipeline writes `artifacts/report.json` with the model, feature schema hash, thresholds and results. The optional `--dataset` flag writes the 400 labeled scenarios to `artifacts/scenarios.jsonl`. Training uses the Python standard library and runs locally.
 
@@ -57,3 +61,8 @@ bash test.sh
 ```
 
 The Python and Java suites run in CI. Benchmark contributions should include the scenario split, metric definition and result for the simpler baseline. [Contribution guide](CONTRIBUTING.md) · [Roadmap](docs/roadmap.md) · [Apache-2.0 license](LICENSE)
+
+
+## Sharing a release
+
+Pulse source is available under [Apache-2.0](LICENSE). When preparing a public release, review the tracked files and any commits you plan to publish for credentials, local configuration, and real telemetry. The demo runs from generated scenarios and needs no service credentials. After CI passes, tag the reviewed commit and publish a GitHub Release with the workbench quick start, benchmark version, and known limitations.

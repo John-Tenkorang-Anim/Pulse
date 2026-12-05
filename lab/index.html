@@ -3,36 +3,45 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pulse — Reliability Workbench</title>
+<meta name="theme-color" content="#0d111a">
+<title>Pulse | Reliability Workbench</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
-<header>
-  <div class="brand"><span aria-hidden="true">∿</span> Pulse</div>
-  <nav aria-label="Workbench views">
-    <button id="replay" aria-pressed="true">Fault Lab</button>
-    <button id="models" aria-pressed="false">Model Lab</button>
-    <button id="live" aria-pressed="false">Live telemetry</button>
+<a class="skip" href="#main">Skip to content</a>
+<aside class="sidebar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">∿</span><div>Pulse<small>Reliability Workbench</small></div></div>
+  <nav aria-label="Workspace">
+    <span class="nav-label">WORKSPACE</span>
+    <button id="replay" aria-current="page"><span aria-hidden="true">◈</span> Fault Lab</button>
+    <button id="models"><span aria-hidden="true">▥</span> Model Lab</button>
+    <button id="live"><span aria-hidden="true">◎</span> Live telemetry</button>
   </nav>
-</header>
-<main>
-  <section class="hero">
-    <div>
-      <p class="eyebrow" id="context">PULSEBENCH / SIMULATION</p>
-      <h1 id="title">Incident replay</h1>
-      <p id="description">Replay a held-out service failure and inspect the evidence available at each tick.</p>
-    </div>
-    <div class="controls" id="controls">
-      <label for="seed">Scenario</label>
-      <input type="number" id="seed" min="300" max="399" value="300">
-      <button id="play">Play</button>
-      <label for="tick" id="clock">Tick 7</label>
-      <input type="range" id="tick" min="0" max="63" value="7">
-    </div>
-  </section>
-  <p id="error" role="status" hidden></p>
-  <div id="content"></div>
+  <div class="sidebar-footer"><span class="dot"></span> Self-hosted workspace</div>
+</aside>
+<main id="main">
+  <header class="topbar"><span>Workspace <span aria-hidden="true">/</span> <strong id="breadcrumb">Fault Lab</strong></span><span class="source" id="context"><span class="dot"></span><span id="source-label">Simulation</span></span></header>
+  <div class="page">
+    <section class="hero">
+      <div><h1 id="title">Incident replay</h1><p id="description">Follow a held-out incident and inspect the evidence as it arrives.</p></div>
+      <form id="scenario" class="scenario">
+        <label for="seed">Scenario</label>
+        <input type="number" id="seed" min="300" max="399" value="300" required>
+        <button class="secondary" type="submit">Load</button>
+      </form>
+    </section>
+    <p id="error" role="status" class="notice" hidden></p>
+    <section id="controls" class="panel timeline" aria-label="Replay timeline">
+      <button id="play" class="primary" type="button">▶ Play</button>
+      <div class="scrubber">
+        <div class="scrubber-label"><label for="tick">Replay timeline</label><output for="tick" id="clock">Tick 18 of 63</output></div>
+        <input type="range" id="tick" min="0" max="63" value="18">
+      </div>
+      <button class="secondary" id="reset" type="button">Reset</button>
+    </section>
+    <div id="content" aria-busy="true"><p class="notice">Loading workspace…</p></div>
+  </div>
 </main>
 </body>
 </html>
