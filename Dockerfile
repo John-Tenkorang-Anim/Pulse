@@ -9,7 +9,7 @@ FROM eclipse-temurin:21-jre
 WORKDIR /app
 
 COPY --from=builder /app/pulse-server.jar /app/
-COPY --from=builder /app/config.txt /app/
+COPY --from=builder /app/config.example.txt /app/config.txt
 COPY --from=builder /app/web /app/web
 
 EXPOSE 8080

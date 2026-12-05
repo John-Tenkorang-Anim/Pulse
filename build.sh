@@ -11,7 +11,7 @@ javac -cp "src/lib/sqlite-jdbc-3.53.0.0.jar" -d out $(find src -name "*.java")
 echo "==> Extracting SQLite JDBC driver..."
 cd out
 jar xf ../src/lib/sqlite-jdbc-3.53.0.0.jar
-rm -rf META-INF  # Remove JDBC signature files and MANIFEST so they don't conflict
+rm -f META-INF/MANIFEST.MF META-INF/*.SF META-INF/*.RSA META-INF/*.DSA
 
 echo "==> Writing MANIFEST.MF..."
 mkdir -p META-INF

@@ -1,28 +1,17 @@
-# Pulse Deployment Guide
+# Deploy Pulse
 
-Pulse has been fully containerized and uses multi-stage Docker builds to keep images small and secure. It automatically binds to dynamic environments.
+The Java daemon listens for TCP subscribers, peer traffic and dashboard requests. Run it on a trusted network. The classic dashboard and peer endpoints require network access controls before exposure beyond that network. The Python workbench binds to loopback.
 
-You can easily deploy Pulse for free using **Render**.
+## Java monitor in Docker
 
-## 1. Prerequisites
-- Create a [Render.com](https://render.com) account.
-- Push your local directory to a new public or private GitHub repository.
+```bash
+docker build -t pulse-monitor .
+docker run --rm --name pulse-monitor \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:9000:9000 pulse-monitor
+```
 
-## 2. Deploy on Render
-1. Go to your Render Dashboard and create a **New Web Service**.
-2. Connect your GitHub repository.
-3. In the Web Service settings, enter the following:
-   - **Environment**: Docker
-   - **Region**: (Choose your closest region)
-   - **Branch**: `main`
-   - **Build Command**: (Leave it blank, Docker will handle it)
-4. Choose the **Free Instance Type**.
+The image starts with `config.example.txt` installed as `/app/config.txt`. For custom monitoring, bind-mount your own configuration there. Set its `db_path` to a path in a mounted volume to retain telemetry across container restarts. The `PORT` environment variable controls the dashboard listener. The subscriber and peer ports are configured in the file.
 
-## 3. Configuration (Optional)
-Render automatically provisions a `$PORT` environment variable which Pulse dynamically attaches to (modifying `config.txt` at startup). 
+## Python workbench
 
-If you'd like to adjust default system tunings, you can set the following **Environment Variables** in Render:
-- Any custom settings should be patched inside `config.txt` via your repository, or bound via environment substitutions in the `start.sh` Docker entrypoint if necessary in the future.
-
-## 4. That's It!
-Click **Deploy**. Render will automatically build the `eclipse-temurin:21` image and route external web and TCP traffic securely to your node. Your endpoints listed in `config.txt` will actively start being monitored.
+Run the benchmark and workbench from the repository root. To inspect container telemetry, point `--database` at the mounted SQLite database on the host. The workbench reads recent probe rows and opens SQLite in read-only mode. Serve the workbench through an authenticated reverse proxy if it must be accessible remotely.

@@ -19,3 +19,10 @@ config.txt
 pulse-server.jar
 test_results.txt
 src/lib/junit-platform-console-standalone-*.jar
+
+# PulseBench generated files
+artifacts/
+__pycache__/
+*.pyc
+*.db-shm
+*.db-wal

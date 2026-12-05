@@ -37,17 +37,27 @@ public class ScoreEngineTest {
         }
 
         int score = ScoreEngine.computeScore(es, 500);
-        assertEquals(99, score, "Immaculate node history mathematically resolves to a clamped score of 99 due to 10ms latency math");
+        assertEquals(100, score);
+    }
+
+    @Test
+    void latencyAtThresholdReceivesHalfLatencyCredit() {
+        EndpointState state = new EndpointState("node1", "localhost", 443);
+        state.setTotalProbes(1);
+        state.setSuccessfulProbes(1);
+        state.getHistory().addLast(new ProbeResult("node1", "localhost", 443, 500, true, Instant.now()));
+
+        assertEquals(85, ScoreEngine.computeScore(state, 500));
     }
 
     @ParameterizedTest
     @CsvSource({
-        "1000, 10, 500, 85", // Degraded parameters
-        "-1, -1, 2000, 65", // Terrible parameters
-        "-1, -1, -1, 65"         // Completely nullified bounds
+        "1000, 10, 500, 88", // Degraded parameters
+        "-1, -1, 2000, 33", // Terrible parameters
+        "-1, -1, -1, 61"         // Completely nullified bounds
     })
     @DisplayName("Should heavily penalize metrics correctly according to weighted formula parameters")
-    void testLatencyCalculationsWeightedPenalties(long latency1, long latency2, long latency3, int expectedApproximateMax) {
+    void testLatencyCalculationsWeightedPenalties(long latency1, long latency2, long latency3, int expectedScore) {
         EndpointState es = new EndpointState("n1", "google.com", 443);
         es.setTotalProbes(4);
         es.setSuccessfulProbes(latency1 >= 0 && latency2 >= 0 && latency3 >= 0 ? 4 : 1);
@@ -57,16 +67,6 @@ public class ScoreEngineTest {
         es.getHistory().addLast(new ProbeResult("n1", "google.com", 443, latency3, latency3 >= 0, Instant.now()));
         es.getHistory().addLast(new ProbeResult("n1", "google.com", 443, 50, true, Instant.now()));
 
-        int score = ScoreEngine.computeScore(es, 500);
-        
-        System.err.println("Score observed: " + score);
-        assertTrue(score <= expectedApproximateMax || expectedApproximateMax == 0, 
-            "Heavily penalized inputs must algorithmically drag final bounds downwards");
-    }
-    
-    private void assertTrue(boolean condition, String message) {
-        if (!condition) {
-            throw new AssertionError(message);
-        }
+        assertEquals(expectedScore, ScoreEngine.computeScore(es, 500));
     }
 }

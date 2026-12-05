@@ -1,0 +1,12 @@
+# Copy to config.txt and edit the endpoint list for your environment.
+node_id=local
+probe_interval_seconds=5
+latency_threshold_ms=200
+subscriber_port=9000
+peer_port=9001
+connection_timeout_ms=3000
+db_path=pulse.db
+anomaly_threshold=0.8
+training_min_samples=100
+
+localhost:8080

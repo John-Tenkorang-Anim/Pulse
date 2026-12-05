@@ -38,8 +38,8 @@ public class ScoreEngine {
         }
 
         if (count > 0) {
-            long avgLatency = totalLatency / count;
-            latencyHealth = Math.max(0, 100.0 - (((double) avgLatency / latencyThreshold) * 100.0));
+            double avgLatency = (double) totalLatency / count;
+            latencyHealth = Math.max(0, 100.0 - ((avgLatency / Math.max(1, latencyThreshold)) * 50.0));
         }
         int transitions = state.getConsecutiveDownCount();
         double stability = Math.max(0, 100.0 - (transitions * 20.0));

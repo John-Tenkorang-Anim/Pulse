@@ -1,216 +1,59 @@
+# Pulse
 
-## Pulse
+**Self-hosted TCP monitoring with a reproducible reliability ML workbench.**
 
-**A concurrent TCP health-check daemon with predictive scoring, live terminal dashboard, and alert streaming**
+Pulse pairs a Java monitoring daemon with PulseBench, a CPU-runnable benchmark for predicting service failures, detecting anomalies, and ranking possible root causes. The workbench replays held-out failures, compares evaluation results, and reads the monitor's SQLite probe history locally.
 
----
+## Run the workbench
 
-### Overview
-
-Pulse is a lightweight, self-contained service health monitor written in Java. Given a list of TCP endpoints, it probes all of them concurrently on a fixed schedule, tracks their health history, and computes a real-time **Pulse Score** — a 0–100 predictive health index derived from reliability, latency trend, and stability. It surfaces this data through two interfaces simultaneously: a live-updating terminal dashboard and a TCP event stream that any program can subscribe to.
-
-There are no external dependencies, no infrastructure setup, and no configuration beyond a plain text file. You run one command and immediately have a live, predictive view of your service mesh.
-
----
-
-### Motivation
-
-Observability tools like Prometheus and Datadog tell you whether a service is currently up or down. They do not tell you whether a service is trending toward failure. A service that is technically UP but whose latency has been climbing for three probe cycles and whose reliability has dropped from 100% to 80% is not healthy — it is failing slowly, and no lightweight tool surfaces that signal before the outage happens.
-
-Pulse fills that gap. The Pulse Score aggregates reliability, latency trajectory, and behavioral stability into a single number that moves before status changes. A score dropping from 95 to 71 is a warning. A score below 40 is a prediction. This gives operators time to act rather than react.
-
----
-
-### Features
-
-**Probing**
-- Concurrent probing of N endpoints via a fixed thread pool — all endpoints probed simultaneously regardless of individual timeouts
-- Configurable probe interval (default 5s) and connection timeout (default 3s)
-- Probe history maintained per endpoint as a sliding window of the last 10 results
-
-**Pulse Score**
-- Per-endpoint score from 0–100 computed after every probe cycle
-- Three weighted components: reliability (50%), latency health (30%), stability (20%)
-- Trend indicator comparing current score to previous: `▲` improving, `▼` degrading, `—` stable
-- Score drop events emitted when score falls more than 10 points in one cycle
-- Score tier classification: Healthy (95–100), Watch (70–94), At Risk (40–69), Critical (0–39)
-
-**Alerting**
-- Three-tier alert classification: `DEGRADED` (latency above threshold), `DOWN` (single failure), `CRITICAL` (three or more consecutive failures)
-- `RECOVERY` events when a previously degraded or down endpoint returns to healthy
-- `SCORE_DROP` events when the Pulse Score falls more than 10 points in a single cycle
-- Per-endpoint uptime percentage tracked across the lifetime of the process
-
-**Dashboard**
-- Live terminal dashboard that redraws in place every second using ANSI escape codes — no flicker, no scrolling
-- Color-coded status rows: green for UP, yellow for DEGRADED / Watch score, red for DOWN / CRITICAL / At Risk or Critical score
-- ASCII latency bar scaled to a configurable maximum latency
-- Pulse Score column with trend indicator per endpoint
-- Recent alert log at the bottom showing the last 5 events with timestamps
-
-**Subscriber stream**
-- TCP subscriber server on a configurable port — any number of clients connect via `nc` or programmatically
-- Newline-delimited JSON event stream: alert events and score events both streamed
-- Dead subscriber detection and automatic cleanup
-- No subscriber can block or slow the probe pipeline
-
----
-
-### Pulse Score — how it works
-
-The score is computed after every probe cycle from the last 10 `ProbeResult` entries in the endpoint's history:
-
-**Reliability (50% weight)**
-```
-reliability = (successful probes in window / window size) × 100
-```
-
-**Latency health (30% weight)**
-```
-baseline = configurable threshold (default 200ms)
-avg_latency = mean of latencyMs across successful probes in window
-latency_health = max(0, 100 - ((avg_latency / baseline) × 100))
-```
-A service averaging exactly at threshold scores 50. Well below threshold scores near 100. Above threshold scores toward 0.
-
-**Stability (20% weight)**
-```
-transitions = number of status changes in window (UP→DOWN, DOWN→UP, etc.)
-stability = max(0, 100 - (transitions × 20))
-```
-Zero transitions scores 100. Five or more transitions scores 0. A flapping service is treated as unhealthy even if it is currently UP.
-
-**Final score**
-```
-score = (reliability × 0.5) + (latency_health × 0.3) + (stability × 0.2)
-```
-
-All arithmetic on a `LinkedList<ProbeResult>` capped at 10 entries. No library needed.
-
----
-
-### Architecture
-
-```
-Probe Pool  ──▶  Raw Queue  ──▶  Alert Engine  ──▶  Alert Queue  ──▶  Broadcaster  ──▶  TCP Subscribers
-                                      │
-                                      ▼
-                                 State Map  ──▶  Dashboard
-```
-
-**Probe Pool** — a `ScheduledExecutorService` with one thread per endpoint. Each thread attempts a TCP connection on the configured interval, measures round-trip latency, and puts a `ProbeResult` into the raw queue.
-
-**Alert Engine** — a single thread that consumes `ProbeResult` objects from the raw queue, updates per-endpoint state and history, computes the Pulse Score, applies alert and score-drop rules, and emits `AlertEvent` objects into the alert queue.
-
-**Dashboard** — a scheduled thread that wakes every second, reads the shared state map, and redraws the terminal in place.
-
-**Broadcaster** — a single thread that consumes `AlertEvent` objects from the alert queue, serializes them to JSON, and writes to every connected subscriber. Dead connections detected via `PrintWriter.checkError()` and removed.
-
-**Subscriber Server** — a dedicated thread running a `ServerSocket` that accepts incoming TCP connections and adds each client's `PrintWriter` to the shared subscriber list.
-
----
-
-### Data model
-
-```
-ProbeResult    — host, port, latencyMs, reachable, timestamp
-
-EndpointState  — host, port, currentStatus, latencyMs,
-                 consecutiveDownCount, totalProbes, successfulProbes,
-                 history (LinkedList capped at 10),
-                 pulseScore (0–100), prevPulseScore,
-                 lastChange
-
-AlertEvent     — host, type, message, score (nullable), trend (nullable), timestamp
-
-AlertType      — UP | DOWN | CRITICAL | DEGRADED | RECOVERY | SCORE_DROP
-```
-
----
-
-### Concurrency model
-
-| Shared structure | Writer(s) | Reader(s) | Mechanism |
-|---|---|---|---|
-| Raw queue | Probe threads | Alert Engine | `LinkedBlockingQueue` |
-| Alert queue | Alert Engine | Broadcaster | `LinkedBlockingQueue` |
-| State map | Alert Engine | Dashboard | `ConcurrentHashMap` |
-| Subscriber list | Subscriber Server, Broadcaster | Broadcaster | `CopyOnWriteArrayList` |
-
-The Alert Engine is the sole writer to `EndpointState` objects, eliminating the need for locks on individual state fields.
-
----
-
-### Configuration
-
-```
-# config.txt
-# host:port, one per line
-# lines starting with # are ignored
-
-probe_interval_seconds=5
-latency_threshold_ms=200
-subscriber_port=9000
-connection_timeout_ms=3000
-
-api.example.com:443
-db.example.com:5432
-auth.example.com:8080
-cache.example.com:6379
-```
-
----
-
-### Usage
+From the repository root with Python 3.10 or newer:
 
 ```bash
-javac -d out src/**/*.java
-java -cp out Main config.txt
+python3 -m pulsebench.pipeline --dataset
+python3 -m pulsebench.server
 ```
+
+Open [Pulse Workbench](http://127.0.0.1:8090). Choose a scenario and press **Play**, or scrub the timeline to inspect a specific tick. Fault Lab displays the observations available at that tick and reveals the recorded root cause once the failure occurs. Model Lab shows held-out metrics and the model selected for replay.
+
+The pipeline writes `artifacts/report.json` with the model, feature schema hash, thresholds and results. The optional `--dataset` flag writes the 400 labeled scenarios to `artifacts/scenarios.jsonl`. Training uses the Python standard library and runs locally.
+
+## PulseBench 0.1 results
+
+The test cohort contains 100 simulated scenarios, including 74 incidents and 227 affected-service outages, on a dependency topology held out from training. Each model gets the same policy budget of 0.35 false alerts per scenario. Lead time is measured in simulation ticks.
+
+| Forecast method | Precision | Outage recall | False alerts / scenario | Median lead | Brier |
+|---|---:|---:|---:|---:|---:|
+| Health heuristic | No alerts | 0.0% | 0.00 | — | 0.0513 |
+| Logistic regression | 72.3% | 32.2% | 0.28 | 3 ticks | 0.0339 |
+| Platt-calibrated logistic regression | 73.0% | 32.2% | 0.27 | 2 ticks | 0.0341 |
+
+The replay uses logistic regression, which had the lowest Brier score on the policy cohort and passed the held-out promotion gate. The rolling anomaly detector achieved **0.617 event F1** with **4.5 ticks** median detection delay. Anomaly ranking achieved **97.3% top-1** localization at the first confirmed outage. The dependency walk achieved **77.0% top-1** and **97.3% top-3**. PulseBench currently measures performance on synthetic scenarios. [Dataset card](docs/pulsebench.md) · [ML problem specification](docs/ml-problem-spec.md)
+
+## Run the TCP monitor
+
+With Java 21:
 
 ```bash
-# subscribe to the live event stream
-nc localhost 9000
+cp config.example.txt config.txt
+bash build.sh
+java -jar pulse-server.jar config.txt
 ```
 
----
+The example monitors the daemon's web port at `localhost:8080`. Edit the endpoint list before monitoring your own services. Open the Java dashboard at [localhost:8080](http://localhost:8080) or subscribe to newline-delimited alert events with `nc localhost 9000`. The Java runtime includes peer coordination, a terminal dashboard, anomaly scoring, and SQLite persistence. See the [monitor deployment notes](DEPLOYMENT.md).
 
-### Alert event format
+Open the workbench's **Live telemetry** view by starting it with the same database path:
 
-```json
-{"host":"auth.example.com","type":"CRITICAL","message":"DOWN 3 consecutive times","score":31,"trend":"DOWN","ts":"2026-04-07T14:32:01Z"}
-{"host":"api.example.com","type":"SCORE_DROP","message":"Score dropped 94 → 83","score":83,"trend":"DOWN","ts":"2026-04-07T14:32:06Z"}
-{"host":"auth.example.com","type":"RECOVERY","message":"UP after 4m 12s","score":61,"trend":"UP","ts":"2026-04-07T14:36:13Z"}
+```bash
+python3 -m pulsebench.server --database pulse.db
 ```
 
----
+Live telemetry refreshes every five seconds and reads the most recent persisted probes. Failure probabilities are served in Fault Lab, where the training distribution and evaluation horizon are defined.
 
-### Project structure
+## Contribute
 
-```
-Pulse/
-├── src/
-│   ├── Main.java
-│   ├── Prober.java
-│   ├── AlertEngine.java
-│   ├── ScoreEngine.java
-│   ├── Dashboard.java
-│   ├── Broadcaster.java
-│   ├── SubscriberServer.java
-│   ├── ProbeResult.java
-│   ├── EndpointState.java
-│   └── AlertEvent.java
-├── test/
-│   ├── ProberTest.java
-│   ├── AlertEngineTest.java
-│   ├── ScoreEngineTest.java
-│   └── BroadcasterTest.java
-├── config.txt
-└── README.md
+```bash
+python3 -m unittest discover -s tests -v
+bash test.sh
 ```
 
----
-
-### What this demonstrates
-
-Pulse exercises four distinct concurrency patterns — thread pool fan-out, producer-consumer pipelines, lock-free shared state with concurrent collections, and concurrent iteration with `CopyOnWriteArrayList` — alongside the full TCP client-server lifecycle. The Pulse Score adds a novel predictive layer computed entirely from a sliding window of probe history, demonstrating that meaningful signal can be extracted from raw telemetry data without external libraries or ML infrastructure. Every component is independently testable and the system is designed so that no single slow subscriber or unreachable endpoint can block or degrade any other part of the pipeline.
+The Python and Java suites run in CI. Benchmark contributions should include the scenario split, metric definition and result for the simpler baseline. [Contribution guide](CONTRIBUTING.md) · [Roadmap](docs/roadmap.md) · [Apache-2.0 license](LICENSE)
